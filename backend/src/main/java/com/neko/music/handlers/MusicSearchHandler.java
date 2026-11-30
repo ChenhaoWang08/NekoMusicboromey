@@ -92,7 +92,7 @@ public class MusicSearchHandler extends ApiServlet {
 
     private void handleQuerySearch(String query, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        boolean adminExempt = PermissionHelper.isAdminAuthorized(request);
+        boolean playbackExempt = PermissionHelper.canBypassPlayability(request);
         List<Music> results = searchMusic(query);
 
         String message = "playlist.search_ok";
@@ -116,7 +116,7 @@ public class MusicSearchHandler extends ApiServlet {
         if (!results.isEmpty()) {
             recordAuthenticatedSearch(request, query);
         }
-        applyEffectivePlayability(results, adminExempt);
+        applyEffectivePlayability(results, playbackExempt);
         writeSearchResponse(response, !results.isEmpty(), message, responseResults);
     }
 
@@ -141,7 +141,7 @@ public class MusicSearchHandler extends ApiServlet {
 
     private void handleBatchSearch(List<SearchItem> items, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        boolean adminExempt = PermissionHelper.isAdminAuthorized(request);
+        boolean playbackExempt = PermissionHelper.canBypassPlayability(request);
         List<Music> results = new ArrayList<>(items.size());
         List<PendingNeteaseFill> pendingFills = new ArrayList<>();
         int foundCount = 0;
@@ -208,7 +208,7 @@ public class MusicSearchHandler extends ApiServlet {
         }
 
         String message = buildBatchMessage(foundCount, items.size(), fillCount, lastFillFailure);
-        applyEffectivePlayability(results, adminExempt);
+        applyEffectivePlayability(results, playbackExempt);
         writeSearchResponse(response, foundCount > 0, message, results);
     }
 
@@ -807,9 +807,9 @@ public class MusicSearchHandler extends ApiServlet {
         return music;
     }
 
-    /** 管理员及以上角色不受曲目禁播限制；搜索结果中的 playable 反映当前调用者能否播放。 */
-    private static void applyEffectivePlayability(List<Music> results, boolean adminExempt) {
-        if (!adminExempt || results == null || results.isEmpty()) {
+    /** 管理员及以上或 TEST 角色不受曲目禁播限制；playable 反映当前调用者实际能否播放。 */
+    private static void applyEffectivePlayability(List<Music> results, boolean playbackExempt) {
+        if (!playbackExempt || results == null || results.isEmpty()) {
             return;
         }
         for (Music music : results) {

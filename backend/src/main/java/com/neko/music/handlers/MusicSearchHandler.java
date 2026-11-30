@@ -11,6 +11,7 @@ import com.neko.music.service.SearchIndexService;
 import com.neko.music.search.SearchSession;
 import com.neko.music.util.ChineseConverter;
 import com.neko.music.util.ClientIpResolver;
+import com.neko.music.util.MusicAssetLocator;
 import com.neko.music.util.PermissionHelper;
 import com.neko.music.util.RequestAuthUtil;
 import org.eclipse.jetty.http.HttpStatus;
@@ -744,6 +745,7 @@ public class MusicSearchHandler extends ApiServlet {
         music.setUploadUserId(row.uploadUserId());
         music.setCreatedAt(row.createdAt());
         music.setMaxQuality(row.maxQuality());
+        music.setCoverPath(MusicAssetLocator.coverApiUrl(row.id()));
         music.setPlayable(true);
         return music;
     }
@@ -800,6 +802,7 @@ public class MusicSearchHandler extends ApiServlet {
         music.setUploadUserId(rs.getInt("upload_user_id"));
         music.setCreatedAt(rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toString() : "");
         music.setMaxQuality(rs.getString("max_quality"));
+        music.setCoverPath(MusicAssetLocator.coverApiUrl(music.getId()));
         music.setPlayable(rs.getBoolean("playable"));
         return music;
     }
@@ -867,6 +870,7 @@ public class MusicSearchHandler extends ApiServlet {
         private int duration;
         private int uploadUserId;
         private String createdAt;
+        private String coverPath;
         /** 该曲最高音质（standard/hq/sq/hires/dolby），与 /api/music/info 的 maxQuality 同义；未探测过为 null。 */
         private String maxQuality;
         /** 当前请求身份下是否可播放；管理员及以上角色对禁播曲目也返回 true。 */
@@ -896,6 +900,8 @@ public class MusicSearchHandler extends ApiServlet {
         public void setUploadUserId(int uploadUserId) { this.uploadUserId = uploadUserId; }
         public String getCreatedAt() { return createdAt; }
         public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+        public String getCoverPath() { return coverPath; }
+        public void setCoverPath(String coverPath) { this.coverPath = coverPath; }
         public String getMaxQuality() { return maxQuality; }
         public void setMaxQuality(String maxQuality) { this.maxQuality = maxQuality; }
         public boolean getPlayable() { return playable; }

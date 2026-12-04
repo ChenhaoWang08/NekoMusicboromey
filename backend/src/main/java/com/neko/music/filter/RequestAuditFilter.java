@@ -9,6 +9,7 @@ import com.neko.music.model.ThreatAssessment;
 import com.neko.music.security.ThreatDetectionService;
 import com.neko.music.service.AccessLogService;
 import com.neko.music.service.AccessLogUserResolver;
+import com.neko.music.service.DailyActiveUserService;
 import com.neko.music.service.OperationLogService;
 import com.neko.music.service.UserAuthService;
 import com.neko.music.util.ClientIpResolver;
@@ -196,6 +197,11 @@ public class RequestAuditFilter implements Filter {
         // 威胁判定也使用已登录用户身份：CGNAT 下同一公网 IP 可能承载大量真实用户，
         // 只有把用户 / 安装实例纳入来源键，才能避免按裸 IP 把邻居一起判定。
         Integer userId = authenticated ? resolveUserId(token) : null;
+        // 日活统计独立于访问日志开关：即使两个日志都关闭，已登录请求仍要计入日活。
+        // 这里只做一次进程内去重和入队，数据库写入由 DailyActiveUserService 异步完成。
+        if (userId != null) {
+            DailyActiveUserService.record(userId, startedAt);
+        }
         ThreatAssessment threat = assessThreat(request, path, category, status, clientIp,
                 userAgent, userId);
         logThreat(request, path, status, clientIp, userAgent, threat);

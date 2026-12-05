@@ -7,7 +7,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import NIcon from '@/icons/NIcon.vue'
-import { NButton, NModal, NSpinner } from '@/ui'
+import { NButton, NModal, NSkeleton } from '@/ui'
 import { useToast } from '@/composables/useToast'
 import {
   checkNeteaseQr,
@@ -235,7 +235,7 @@ loadStatus()
         <div class="qr__box">
           <img v-if="qrDataUrl" :src="qrDataUrl" alt="网易云登录二维码" class="qr__img" />
           <div v-else class="qr__placeholder">
-            <NSpinner v-if="qrState === 'loading'" />
+            <NSkeleton v-if="qrState === 'loading'" width="100%" height="100%" radius="8" />
             <span v-else>二维码加载失败</span>
           </div>
         </div>
@@ -341,9 +341,14 @@ loadStatus()
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--n-space-2);
+  width: 100%;
+  height: 100%;
   color: #6b7280;
   font-size: var(--n-text-sm);
+  --n-skeleton-bg: rgba(15, 23, 42, 0.08);
+  --n-skeleton-shine: rgba(15, 23, 42, 0.06);
 }
 
 .qr__tip {

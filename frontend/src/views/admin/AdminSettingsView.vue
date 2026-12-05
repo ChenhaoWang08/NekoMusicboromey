@@ -32,9 +32,19 @@
       以下设置需重启后端才会生效：{{ restartHint }}
     </p>
 
-    <div v-if="loading" class="placeholder">
-      <NSpinner />
-      <span>正在加载设置…</span>
+    <div v-if="loading" class="settings-skeleton" role="status" aria-busy="true" aria-label="正在加载设置">
+      <div class="settings-skeleton__tabs">
+        <NSkeleton v-for="i in 4" :key="i" width="96" height="34" radius="10" />
+      </div>
+      <div class="settings-skeleton__rows">
+        <div v-for="i in 6" :key="i" class="settings-skeleton__row">
+          <div class="settings-skeleton__copy">
+            <NSkeleton :width="i % 2 ? '38%' : '30%'" height="13" />
+            <NSkeleton :width="i % 3 ? '62%' : '50%'" height="11" />
+          </div>
+          <NSkeleton width="180" height="34" radius="10" />
+        </div>
+      </div>
     </div>
 
     <template v-else>
@@ -157,7 +167,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
-import { NButton, NInput, NSpinner, NTag } from '@/ui'
+import { NButton, NInput, NSkeleton, NTag } from '@/ui'
 import { fetchAdminSettings, saveAdminSettings } from '@/api/adminSettings.js'
 import NeteaseLoginCard from './components/NeteaseLoginCard.vue'
 import QQLoginCard from './components/QQLoginCard.vue'
@@ -342,13 +352,42 @@ onMounted(async () => {
   color: var(--n-text);
 }
 
-.placeholder {
+.settings-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-5);
+  padding: var(--n-space-2) 0;
+}
+
+.settings-skeleton__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-2);
+}
+
+.settings-skeleton__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-3);
+}
+
+.settings-skeleton__row {
   display: flex;
   align-items: center;
-  gap: var(--n-space-3);
-  padding: var(--n-space-6);
-  color: var(--n-text-muted);
-  font-size: var(--n-text-sm);
+  justify-content: space-between;
+  gap: var(--n-space-4);
+  padding: var(--n-space-4);
+  border: 1px solid var(--n-line);
+  border-radius: var(--n-radius-lg);
+  background: var(--n-surface);
+}
+
+.settings-skeleton__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
 }
 
 /* ==================== 分组标签 ==================== */

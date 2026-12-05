@@ -11,6 +11,7 @@ import com.neko.music.service.SearchIndexService;
 import com.neko.music.search.SearchSession;
 import com.neko.music.util.ChineseConverter;
 import com.neko.music.util.ClientIpResolver;
+import com.neko.music.util.MusicAssetLocator;
 import com.neko.music.util.PermissionHelper;
 import com.neko.music.util.RequestAuthUtil;
 import org.eclipse.jetty.http.HttpStatus;
@@ -91,7 +92,7 @@ public class MusicSearchHandler extends ApiServlet {
 
     private void handleQuerySearch(String query, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        boolean adminExempt = PermissionHelper.isAdminAuthorized(request);
+        boolean playbackExempt = PermissionHelper.canBypassPlayability(request);
         List<Music> results = searchMusic(query);
 
         String message = "playlist.search_ok";
@@ -115,7 +116,7 @@ public class MusicSearchHandler extends ApiServlet {
         if (!results.isEmpty()) {
             recordAuthenticatedSearch(request, query);
         }
-        applyEffectivePlayability(results, adminExempt);
+        applyEffectivePlayability(results, playbackExempt);
         writeSearchResponse(response, !results.isEmpty(), message, responseResults);
     }
 
@@ -140,7 +141,7 @@ public class MusicSearchHandler extends ApiServlet {
 
     private void handleBatchSearch(List<SearchItem> items, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
-        boolean adminExempt = PermissionHelper.isAdminAuthorized(request);
+        boolean playbackExempt = PermissionHelper.canBypassPlayability(request);
         List<Music> results = new ArrayList<>(items.size());
         List<PendingNeteaseFill> pendingFills = new ArrayList<>();
         int foundCount = 0;
@@ -207,7 +208,7 @@ public class MusicSearchHandler extends ApiServlet {
         }
 
         String message = buildBatchMessage(foundCount, items.size(), fillCount, lastFillFailure);
-        applyEffectivePlayability(results, adminExempt);
+        applyEffectivePlayability(results, playbackExempt);
         writeSearchResponse(response, foundCount > 0, message, results);
     }
 
@@ -744,6 +745,7 @@ public class MusicSearchHandler extends ApiServlet {
         music.setUploadUserId(row.uploadUserId());
         music.setCreatedAt(row.createdAt());
         music.setMaxQuality(row.maxQuality());
+        music.setCoverPath(MusicAssetLocator.coverApiUrl(row.id()));
         music.setPlayable(true);
         return music;
     }
@@ -800,13 +802,14 @@ public class MusicSearchHandler extends ApiServlet {
         music.setUploadUserId(rs.getInt("upload_user_id"));
         music.setCreatedAt(rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toString() : "");
         music.setMaxQuality(rs.getString("max_quality"));
+        music.setCoverPath(MusicAssetLocator.coverApiUrl(music.getId()));
         music.setPlayable(rs.getBoolean("playable"));
         return music;
     }
 
-    /** 管理员及以上角色不受曲目禁播限制；搜索结果中的 playable 反映当前调用者能否播放。 */
-    private static void applyEffectivePlayability(List<Music> results, boolean adminExempt) {
-        if (!adminExempt || results == null || results.isEmpty()) {
+    /** 管理员及以上或 TEST 角色不受曲目禁播限制；playable 反映当前调用者实际能否播放。 */
+    private static void applyEffectivePlayability(List<Music> results, boolean playbackExempt) {
+        if (!playbackExempt || results == null || results.isEmpty()) {
             return;
         }
         for (Music music : results) {
@@ -867,6 +870,7 @@ public class MusicSearchHandler extends ApiServlet {
         private int duration;
         private int uploadUserId;
         private String createdAt;
+        private String coverPath;
         /** 该曲最高音质（standard/hq/sq/hires/dolby），与 /api/music/info 的 maxQuality 同义；未探测过为 null。 */
         private String maxQuality;
         /** 当前请求身份下是否可播放；管理员及以上角色对禁播曲目也返回 true。 */
@@ -896,6 +900,8 @@ public class MusicSearchHandler extends ApiServlet {
         public void setUploadUserId(int uploadUserId) { this.uploadUserId = uploadUserId; }
         public String getCreatedAt() { return createdAt; }
         public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+        public String getCoverPath() { return coverPath; }
+        public void setCoverPath(String coverPath) { this.coverPath = coverPath; }
         public String getMaxQuality() { return maxQuality; }
         public void setMaxQuality(String maxQuality) { this.maxQuality = maxQuality; }
         public boolean getPlayable() { return playable; }

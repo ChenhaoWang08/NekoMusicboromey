@@ -4,6 +4,7 @@ import com.neko.music.i18n.ApiMessages;
 import com.neko.music.Main;
 import com.neko.music.model.Playlist;
 import com.neko.music.service.ExternalImportService;
+import com.neko.music.util.PermissionHelper;
 import com.neko.music.util.RequestAuthUtil;
 import com.neko.music.util.SensitiveWordUtil;
 import jakarta.servlet.AsyncContext;
@@ -182,7 +183,8 @@ public class ExternalImportHandler extends HttpServlet {
 
         ExternalImportService.Listener listener = new ExternalImportSseListener(asyncContext, writer);
         ExternalImportService.ImportTarget importTarget = new ExternalImportService.ImportTarget(
-                userId, resolvedPlaylistId, resolvedPlaylistName, playlistCreated);
+                userId, resolvedPlaylistId, resolvedPlaylistName, playlistCreated,
+                PermissionHelper.canBypassPlayability(request));
         if (qq) {
             importService.startQqImport(disstid, importTarget, listener);
         } else if (qishui) {

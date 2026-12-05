@@ -78,7 +78,8 @@ public class ExternalImportService {
     }
 
     /** 导入目标与发起人：导入结束后据此给发起人写一条站内消息。 */
-    public record ImportTarget(int userId, int playlistId, String playlistName, boolean created) {
+    public record ImportTarget(
+            int userId, int playlistId, String playlistName, boolean created, boolean playbackExempt) {
     }
 
     /** 导入过程中的事件回调；并发处理时由 {@link SyncListener} 串行触发，实现无需关心线程安全。 */
@@ -313,7 +314,8 @@ public class ExternalImportService {
         AtomicInteger playlistAdded = new AtomicInteger();
         AtomicInteger playlistSkipped = new AtomicInteger();
         AtomicInteger playlistDuplicated = new AtomicInteger();
-        OrderedPlaylistAppender appender = new OrderedPlaylistAppender(target.playlistId(), total, syncListener,
+        OrderedPlaylistAppender appender = new OrderedPlaylistAppender(
+                target.playlistId(), total, target.playbackExempt(), syncListener,
                 playlistAdded, playlistSkipped, playlistDuplicated);
         CountDownLatch latch = new CountDownLatch(total);
 
@@ -376,6 +378,7 @@ public class ExternalImportService {
     private final class OrderedPlaylistAppender {
         private final int playlistId;
         private final int total;
+        private final boolean playbackExempt;
         private final Listener listener;
         private final AtomicInteger addedCount;
         private final AtomicInteger skippedCount;
@@ -386,11 +389,12 @@ public class ExternalImportService {
         private int nextIndex;
         private boolean playlistMissing;
 
-        OrderedPlaylistAppender(int playlistId, int total, Listener listener,
+        OrderedPlaylistAppender(int playlistId, int total, boolean playbackExempt, Listener listener,
                                 AtomicInteger addedCount, AtomicInteger skippedCount,
                                 AtomicInteger duplicatedCount) {
             this.playlistId = playlistId;
             this.total = total;
+            this.playbackExempt = playbackExempt;
             this.listener = listener;
             this.addedCount = addedCount;
             this.skippedCount = skippedCount;
@@ -430,7 +434,8 @@ public class ExternalImportService {
                         trackResult.musicId(), false, trackResult.message());
             }
             PlaylistService.AppendMusicResult appendResult =
-                    ExternalImportService.this.appendToPlaylist(playlistId, trackResult.musicId());
+                    ExternalImportService.this.appendToPlaylist(
+                            playlistId, trackResult.musicId(), playbackExempt);
             if (appendResult == PlaylistService.AppendMusicResult.PLAYLIST_MISSING) {
                 playlistMissing = true;
             }
@@ -528,11 +533,13 @@ public class ExternalImportService {
      * 追加曲目到歌单末尾。这里必须用末尾追加：{@link PlaylistService#addMusicToPlaylist(int, int)}
      * 是插到首位，逐个调用会把顺序整体倒过来。
      */
-    private PlaylistService.AppendMusicResult appendToPlaylist(int targetPlaylistId, int musicId) {
+    private PlaylistService.AppendMusicResult appendToPlaylist(
+            int targetPlaylistId, int musicId, boolean playbackExempt) {
         ReentrantLock lock = PLAYLIST_LOCKS.computeIfAbsent(targetPlaylistId, k -> new ReentrantLock());
         lock.lock();
         try {
-            return playlistService.appendMusicToPlaylistDetailed(targetPlaylistId, musicId);
+            return playlistService.appendMusicToPlaylistDetailed(
+                    targetPlaylistId, musicId, playbackExempt);
         } catch (Exception e) {
             logger.warn("追加曲目到歌单失败 playlistId={} musicId={}: {}", targetPlaylistId, musicId, e.getMessage());
             return PlaylistService.AppendMusicResult.FAILED;

@@ -37,12 +37,14 @@
         <NSkeleton v-for="i in 4" :key="i" width="96" height="34" radius="10" />
       </div>
       <div class="settings-skeleton__rows">
-        <div v-for="i in 6" :key="i" class="settings-skeleton__row">
-          <div class="settings-skeleton__copy">
+        <div v-for="i in 6" :key="i" class="field">
+          <div class="field__main settings-skeleton__copy">
             <NSkeleton :width="i % 2 ? '38%' : '30%'" height="13" />
             <NSkeleton :width="i % 3 ? '62%' : '50%'" height="11" />
           </div>
-          <NSkeleton width="180" height="34" radius="10" />
+          <div class="field__control">
+            <NSkeleton width="180" height="34" radius="10" />
+          </div>
         </div>
       </div>
     </div>
@@ -369,17 +371,6 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--n-space-3);
-}
-
-.settings-skeleton__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--n-space-4);
-  padding: var(--n-space-4);
-  border: 1px solid var(--n-line);
-  border-radius: var(--n-radius-lg);
-  background: var(--n-surface);
 }
 
 .settings-skeleton__copy {

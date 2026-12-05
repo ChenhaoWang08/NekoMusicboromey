@@ -35,6 +35,26 @@ class NeteaseSearchFillServiceTest {
     }
 
     @Test
+    void blacklistedTitleDoesNotSearchExternalSources() {
+        FillEnabledConfig config = new FillEnabledConfig();
+        CountingNeteaseClient netease = new CountingNeteaseClient(config);
+        CountingQqClient qq = new CountingQqClient(config);
+        NeteaseSearchFillService service = new NeteaseSearchFillService(
+                config, netease, qq, new AdminMusicIngestService(), null);
+        try {
+            NeteaseSearchFillService.FillAttempt attempt =
+                    service.tryFillFromNetease("Angle Grinder", "Test Artist");
+
+            assertTrue(attempt.music().isEmpty());
+            assertEquals(NeteaseSearchFillService.FillReason.BLACKLISTED, attempt.reason());
+            assertEquals(0, netease.searchCalls.get());
+            assertEquals(0, qq.searchCalls.get());
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
     void externalCandidateMustMatchAllRequestedTerms() {
         assertTrue(NeteaseSearchFillService.isCandidateRelevant(
                 "晴天", "周杰伦", "叶惠美", "晴天 周杰伦", ""));
@@ -68,6 +88,11 @@ class NeteaseSearchFillServiceTest {
         @Override
         public int getNeteaseMaxParallelFills() {
             return 1;
+        }
+
+        @Override
+        public List<String> getContentBlacklistKeywords() {
+            return List.of("Angle Grinder");
         }
     }
 

@@ -170,6 +170,9 @@ public class ConfigManager {
     private String searchIndexPath = "data/search.db";
     private int searchIndexRefreshSeconds = 300;
 
+    /** 内容黑名单：歌名 / 歌手 / 专辑包含任一关键词时不入库（见 system_settings 的 content_filter.blacklist） */
+    private List<String> contentBlacklistKeywords = new ArrayList<>();
+
     private ObjectMapper objectMapper = new ObjectMapper(new YAMLFactory());
 
     /**
@@ -521,6 +524,22 @@ public class ConfigManager {
                     }
                     if (searchIndexNode.has("refresh_seconds")) {
                         searchIndexRefreshSeconds = searchIndexNode.get("refresh_seconds").asInt();
+                    }
+                }
+
+                JsonNode contentFilterNode = configNode.get("content_filter");
+                if (contentFilterNode != null) {
+                    JsonNode blacklistNode = contentFilterNode.get("blacklist");
+                    if (blacklistNode != null && blacklistNode.isArray()) {
+                        contentBlacklistKeywords = new ArrayList<>();
+                        blacklistNode.forEach(item -> {
+                            if (item != null && !item.isNull()) {
+                                String keyword = item.asText("").trim();
+                                if (!keyword.isEmpty()) {
+                                    contentBlacklistKeywords.add(keyword);
+                                }
+                            }
+                        });
                     }
                 }
 
@@ -1186,6 +1205,11 @@ public class ConfigManager {
     public boolean isSearchIndexEnabled() { return searchIndexEnabled; }
     public String getSearchIndexPath() { return searchIndexPath; }
     public int getSearchIndexRefreshSeconds() { return searchIndexRefreshSeconds; }
+
+    /** 后台配置的内容黑名单关键词；空列表表示不限制。 */
+    public List<String> getContentBlacklistKeywords() {
+        return contentBlacklistKeywords == null ? List.of() : List.copyOf(contentBlacklistKeywords);
+    }
 
     /** 从 public_base_url 推出站点根（用于 return_url 默认 /vip） */
     private static String zpaySiteRootFromPublicBase(String publicTrimmed) {

@@ -210,6 +210,15 @@ public class ExternalImportService {
             trackListener.onTrackStarted(result(SOURCE_NETEASE, index, total, track,
                     "downloading", null, false, null));
 
+            Optional<String> blacklisted =
+                    MusicContentBlacklist.matchCurrent(track.title(), track.artist(), "");
+            if (blacklisted.isPresent()) {
+                logger.info("跳过命中内容黑名单的网易云歌单曲目 title={} artist={} keyword={}",
+                        track.title(), track.artist(), blacklisted.get());
+                return result(SOURCE_NETEASE, index, total, track,
+                        STATUS_FAILED, null, false, "内容命中黑名单，已跳过");
+            }
+
             long songId = Long.parseLong(track.sourceId());
             NeteaseSearchFillService.ExactIngest ingest = fillService.ingestExactFromNetease(
                     songId,
@@ -274,6 +283,15 @@ public class ExternalImportService {
         executeTracks(source, target, tracks, listener, (index, track, trackListener) -> {
             trackListener.onTrackStarted(result(source, index, total, track,
                     "matching", null, false, null));
+
+            Optional<String> blacklisted =
+                    MusicContentBlacklist.matchCurrent(track.title(), track.artist(), "");
+            if (blacklisted.isPresent()) {
+                logger.info("跳过命中内容黑名单的歌单曲目 source={} title={} artist={} keyword={}",
+                        source, track.title(), track.artist(), blacklisted.get());
+                return result(source, index, total, track,
+                        STATUS_FAILED, null, false, "内容命中黑名单，已跳过");
+            }
 
             Optional<AdminMusicIngestService.IngestedMusic> matched = matchLocal(track.title(), track.artist());
             if (matched.isPresent()) {
@@ -600,6 +618,7 @@ public class ExternalImportService {
             case LOW_DISK_SPACE -> "服务器磁盘空间不足";
             case LOGIN_EXPIRED -> "网易云 Cookie 失效或该音质不可用";
             case NON_MUSIC -> "内容不属于音乐，已跳过";
+            case BLACKLISTED -> "内容命中黑名单，已跳过";
             case NOT_FOUND -> "网易云无可用音频（可能无版权或需会员）";
             default -> "下载或入库失败";
         };

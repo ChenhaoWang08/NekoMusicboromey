@@ -96,6 +96,8 @@ public class NeteaseSearchFillService {
         NONE,
         /** 命中非音乐黑名单，本次补全直接跳过 */
         NON_MUSIC,
+        /** 命中后台内容黑名单，本次补全直接跳过 */
+        BLACKLISTED,
         /** 网易云无匹配或无法取链/入库 */
         NOT_FOUND,
         /** API 未登录，高音质不可用（常因 Cookie 过期） */
@@ -113,6 +115,10 @@ public class NeteaseSearchFillService {
 
         public static FillAttempt nonMusic() {
             return new FillAttempt(Optional.empty(), FillReason.NON_MUSIC);
+        }
+
+        public static FillAttempt blacklisted() {
+            return new FillAttempt(Optional.empty(), FillReason.BLACKLISTED);
         }
     }
 
@@ -144,6 +150,13 @@ public class NeteaseSearchFillService {
             logger.info("跳过非音乐补全: title={} artist={} reason={}",
                     trimmedTitle, trimmedArtist, nonMusic.get());
             return FillAttempt.nonMusic();
+        }
+        Optional<String> blacklisted = MusicContentBlacklist.match(
+                config, trimmedTitle, trimmedArtist, "");
+        if (blacklisted.isPresent()) {
+            logger.info("跳过命中内容黑名单的补全: title={} artist={} keyword={}",
+                    trimmedTitle, trimmedArtist, blacklisted.get());
+            return FillAttempt.blacklisted();
         }
         if (!RuntimeDiskGuard.hasSufficientSpaceForMusicWrites()) {
             return new FillAttempt(Optional.empty(), FillReason.LOW_DISK_SPACE);
@@ -274,6 +287,13 @@ public class NeteaseSearchFillService {
                     songId, title, artist, album, nonMusic.get());
             return new ExactIngest(songId, title, artist, album, Optional.empty(), false, FillReason.NON_MUSIC);
         }
+        Optional<String> blacklisted = MusicContentBlacklist.match(config, title, artist, album);
+        if (blacklisted.isPresent()) {
+            logger.info("跳过命中内容黑名单的网易云曲目 songId={} title={} artist={} album={} keyword={}",
+                    songId, title, artist, album, blacklisted.get());
+            return new ExactIngest(songId, title, artist, album, Optional.empty(), false,
+                    FillReason.BLACKLISTED);
+        }
 
         if (!config.isNeteaseSearchFillEnabled()) {
             logger.warn("网易云下载入库未启用（netease_search_fill.enabled=false）songId={}", songId);
@@ -346,6 +366,7 @@ public class NeteaseSearchFillService {
                 return fallbackToQq(reqTitle, reqArtist, failReason(loggedIn));
             }
 
+            boolean[] blacklistedCandidate = {false};
             candidates.removeIf(candidate -> {
                 Optional<String> nonMusic = NonMusicContentFilter.match(
                         candidate.title(), candidate.artist(), candidate.album());
@@ -354,9 +375,22 @@ public class NeteaseSearchFillService {
                             candidate.id(), candidate.title(), candidate.artist(), candidate.album(), nonMusic.get());
                     return true;
                 }
+                Optional<String> blacklisted = MusicContentBlacklist.match(
+                        config, candidate.title(), candidate.artist(), candidate.album());
+                if (blacklisted.isPresent()) {
+                    blacklistedCandidate[0] = true;
+                    logger.info("忽略命中内容黑名单的网易云候选 id={} title={} artist={} album={} keyword={}",
+                            candidate.id(), candidate.title(), candidate.artist(), candidate.album(),
+                            blacklisted.get());
+                    return true;
+                }
                 return false;
             });
             if (candidates.isEmpty()) {
+                if (blacklistedCandidate[0]) {
+                    logger.info("网易云候选均命中内容黑名单: title={} artist={}", reqTitle, reqArtist);
+                    return FillAttempt.blacklisted();
+                }
                 logger.info("网易云候选均命中非音乐黑名单: title={} artist={}", reqTitle, reqArtist);
                 return FillAttempt.nonMusic();
             }
@@ -568,6 +602,12 @@ public class NeteaseSearchFillService {
                     songId, title, artist, album, nonMusic.get());
             return Optional.empty();
         }
+        Optional<String> blacklisted = MusicContentBlacklist.match(config, title, artist, album);
+        if (blacklisted.isPresent()) {
+            logger.info("跳过命中内容黑名单的网易云曲目 songId={} title={} artist={} album={} keyword={}",
+                    songId, title, artist, album, blacklisted.get());
+            return Optional.empty();
+        }
 
         Optional<AdminMusicIngestService.IngestedMusic> existing = findDuplicateByMode(
                 title, artist, album, exactTitleOnly);
@@ -683,6 +723,7 @@ public class NeteaseSearchFillService {
                 return new FillAttempt(Optional.empty(), FillReason.NOT_FOUND);
             }
 
+            boolean[] blacklistedCandidate = {false};
             candidates.removeIf(candidate -> {
                 Optional<String> nonMusic = NonMusicContentFilter.match(
                         candidate.title(), candidate.artist(), candidate.album());
@@ -691,9 +732,22 @@ public class NeteaseSearchFillService {
                             candidate.mid(), candidate.title(), candidate.artist(), candidate.album(), nonMusic.get());
                     return true;
                 }
+                Optional<String> blacklisted = MusicContentBlacklist.match(
+                        config, candidate.title(), candidate.artist(), candidate.album());
+                if (blacklisted.isPresent()) {
+                    blacklistedCandidate[0] = true;
+                    logger.info("忽略命中内容黑名单的 QQ 候选 mid={} title={} artist={} album={} keyword={}",
+                            candidate.mid(), candidate.title(), candidate.artist(), candidate.album(),
+                            blacklisted.get());
+                    return true;
+                }
                 return false;
             });
             if (candidates.isEmpty()) {
+                if (blacklistedCandidate[0]) {
+                    logger.info("QQ 候选均命中内容黑名单: title={} artist={}", reqTitle, reqArtist);
+                    return FillAttempt.blacklisted();
+                }
                 logger.info("QQ 候选均命中非音乐黑名单: title={} artist={}", reqTitle, reqArtist);
                 return FillAttempt.nonMusic();
             }
@@ -793,6 +847,12 @@ public class NeteaseSearchFillService {
         if (nonMusic.isPresent()) {
             logger.info("跳过非音乐 QQ 曲目 mid={} title={} artist={} album={} reason={}",
                     candidate.mid(), title, artist, album, nonMusic.get());
+            return Optional.empty();
+        }
+        Optional<String> blacklisted = MusicContentBlacklist.match(config, title, artist, album);
+        if (blacklisted.isPresent()) {
+            logger.info("跳过命中内容黑名单的 QQ 曲目 mid={} title={} artist={} album={} keyword={}",
+                    candidate.mid(), title, artist, album, blacklisted.get());
             return Optional.empty();
         }
 

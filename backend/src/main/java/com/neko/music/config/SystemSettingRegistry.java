@@ -127,6 +127,10 @@ public final class SystemSettingRegistry {
             text("video_render.notify_frontend_base_url", Group.VIDEO_RENDER, "通知站点根地址", "https://music.nekocore.cn",
                     "渲染完成邮件里的下载页站点根，如 https://music.nekocore.cn；留空则按支付回调地址推断"),
 
+            // ---------- 内容过滤 ----------
+            list("content_filter.blacklist", Group.CONTENT, "内容黑名单", "",
+                    "每行一个关键词；歌名、歌手或专辑包含任一关键词（不区分大小写）的曲目不会从任何来源入库"),
+
             // ---------- 外站补全（网易云优先，QQ 音乐兜底） ----------
             flag("netease_search_fill.enabled", Group.EXTERNAL, "启用网易云补全", true,
                     "本地曲库搜索无结果时，通过网易云接口补全入库"),

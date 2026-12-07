@@ -35,6 +35,7 @@ import com.neko.music.filter.SecurityHeadersFilter;
 import com.neko.music.filter.SourceBanFilter;
 import com.neko.music.filter.StaticPageSeoFilter;
 import com.neko.music.filter.MusicRecognitionWebSocketAdmissionFilter;
+import com.neko.music.filter.PluginAbsoluteRouteFilter;
 import com.neko.music.util.ClientReleaseStorage;
 import com.neko.music.util.MusicLookup;
 import com.neko.music.util.SiteResourceStorage;
@@ -307,7 +308,7 @@ public class Main {
         qqLoginMonitor = new QQLoginMonitor(configManager, qqMusicClient, notificationService);
 
         // 受信任 Java 插件：启动时扫描 plugins/，只加载 state.json 中标记为启用的插件。
-        pluginManager = new PluginManager(Path.of("plugins"), objectMapper);
+        pluginManager = new PluginManager(Path.of("plugins"), objectMapper, databaseManager.dataSource());
         pluginManager.initialize();
         Runtime.getRuntime().addShutdownHook(new Thread(pluginManager::shutdown, "plugin-shutdown"));
 
@@ -393,6 +394,8 @@ public class Main {
 
         // 动态接口默认禁止缓存；需要公开缓存的接口自行覆盖 Cache-Control
         context.addFilter(CacheControlFilter.class, "/*", EnumSet.allOf(DispatcherType.class));
+        // 插件绝对路由：只有命中插件注册的精确方法+路径时才接管，否则继续原链路
+        context.addFilter(PluginAbsoluteRouteFilter.class, "/*", EnumSet.allOf(DispatcherType.class));
         context.addFilter(MusicRecognitionWebSocketAdmissionFilter.class,
                 MusicRecognitionWebSocketEndpoint.PATH, EnumSet.of(DispatcherType.REQUEST));
 

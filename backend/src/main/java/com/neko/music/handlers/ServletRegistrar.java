@@ -235,6 +235,24 @@ public final class ServletRegistrar {
         ServletHolder adminSettingsHolder = new ServletHolder(new AdminSettingsHandler());
         context.addServlet(adminSettingsHolder, "/api/admin/settings");
 
+        // 插件管理（管理员及以上）：列表、上传、热加载、热卸载、热重载
+        jakarta.servlet.MultipartConfigElement pluginMultipartConfig =
+                new jakarta.servlet.MultipartConfigElement(
+                        System.getProperty("java.io.tmpdir"),
+                        64L * 1024L * 1024L,
+                        66L * 1024L * 1024L,
+                        1024 * 1024);
+        ServletHolder adminPluginsHolder = new ServletHolder(new AdminPluginsHandler());
+        adminPluginsHolder.getRegistration().setMultipartConfig(pluginMultipartConfig);
+        context.addServlet(adminPluginsHolder, "/api/admin/plugins");
+        ServletHolder adminPluginActionsHolder = new ServletHolder(new AdminPluginsHandler());
+        adminPluginActionsHolder.getRegistration().setMultipartConfig(pluginMultipartConfig);
+        context.addServlet(adminPluginActionsHolder, "/api/admin/plugins/*");
+
+        // 插件自定义接口统一入口：/api/plugin/<插件ID>/...
+        ServletHolder pluginApiHolder = new ServletHolder(new PluginApiServlet());
+        context.addServlet(pluginApiHolder, "/api/plugin/*");
+
         // 日志（访问日志 / 操作日志）：/api/admin/logs/*
         ServletHolder adminLogHolder = new ServletHolder(new AdminLogHandler());
         context.addServlet(adminLogHolder, "/api/admin/logs/*");

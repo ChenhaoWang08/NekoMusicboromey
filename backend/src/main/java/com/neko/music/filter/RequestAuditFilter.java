@@ -103,6 +103,10 @@ public class RequestAuditFilter implements Filter {
     private static final List<OperationRule> OPERATION_RULES = List.of(
             // 系统设置
             new OperationRule("/api/admin/settings", Set.of("PUT"), "系统设置", "修改系统设置"),
+            // 插件管理
+            new OperationRule("/api/admin/plugins/upload", Set.of("POST"), "插件管理", "上传插件"),
+            new OperationRule("/api/admin/plugins/", Set.of("POST"), "插件管理", "热加载/热卸载/热重载插件"),
+            new OperationRule("/api/admin/plugins/", Set.of("DELETE"), "插件管理", "移除插件"),
             // 审核（用户上传的音乐）
             new OperationRule("/api/admin/audit/approve", Set.of("POST"), "审核管理", "审核通过"),
             new OperationRule("/api/admin/audit/reject", Set.of("POST"), "审核管理", "审核驳回"),
@@ -133,6 +137,7 @@ public class RequestAuditFilter implements Filter {
             new String[] { "/api/admin/lyrics-files", "歌词管理" },
             new String[] { "/api/admin/lyrics-reports", "歌词报错" },
             new String[] { "/api/admin/settings", "系统设置" },
+            new String[] { "/api/admin/plugins", "插件管理" },
             new String[] { "/api/admin/releases", "客户端更新" },
             new String[] { "/api/admin/netease", "外站补全" },
             new String[] { "/api/admin/qq", "外站补全" },

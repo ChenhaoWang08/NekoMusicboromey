@@ -10,6 +10,7 @@ import com.neko.music.database.CommentDatabaseManager;
 import com.neko.music.database.LyricsDatabaseManager;
 import com.neko.music.database.LogDatabaseManager;
 import com.neko.music.service.*;
+import com.neko.music.plugin.runtime.PluginManager;
 import com.neko.music.database.VipPayOrderDatabaseManager;
 import com.neko.music.database.VipPricingDatabaseManager;
 import com.neko.music.database.SystemSettingsDatabaseManager;
@@ -46,7 +47,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -128,6 +131,7 @@ public class Main {
     private static AccessLogService accessLogService;
     private static OperationLogService operationLogService;
     private static ScheduledExecutorService logMaintenanceScheduler;
+    private static PluginManager pluginManager;
 
     public static void main(String[] args) throws Exception {
         // 设置JVM默认时区为中国标准时间（UTC+8）
@@ -302,6 +306,11 @@ public class Main {
         // QQ 音乐登录掉线告警（同样事件驱动，由 QQ 补全失败时探测上报）
         qqLoginMonitor = new QQLoginMonitor(configManager, qqMusicClient, notificationService);
 
+        // 受信任 Java 插件：启动时扫描 plugins/，只加载 state.json 中标记为启用的插件。
+        pluginManager = new PluginManager(Path.of("plugins"), objectMapper);
+        pluginManager.initialize();
+        Runtime.getRuntime().addShutdownHook(new Thread(pluginManager::shutdown, "plugin-shutdown"));
+
         QueuedThreadPool threadPool = new QueuedThreadPool();
         threadPool.setName("jetty-worker");
         threadPool.setMinThreads(configManager.getJettyMinThreads());
@@ -392,6 +401,9 @@ public class Main {
         // 启动服务器
         server.start();
         logger.info("NekoMusic服务器已在端口{}启动", configManager.getPort());
+        if (pluginManager != null) {
+            pluginManager.publishServerStarted(Instant.now());
+        }
         server.join();
     }
     
@@ -678,6 +690,10 @@ public class Main {
 
     public static NotificationService getNotificationService() {
         return notificationService;
+    }
+
+    public static PluginManager getPluginManager() {
+        return pluginManager;
     }
 
     public static ObjectMapper getObjectMapper() {

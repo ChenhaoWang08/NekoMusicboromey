@@ -156,6 +156,7 @@ public class ConfigManager {
     private int musicRecognitionIndexMaxTrackDurationSeconds = 900;
     private int musicRecognitionIndexBuildThreads = Math.max(1,
             Math.min(4, Runtime.getRuntime().availableProcessors()));
+    private boolean musicRecognitionIndexAutoFullRebuildEnabled = true;
     private int musicRecognitionMinimumMatchingLandmarks = 6;
     private double musicRecognitionMinimumConfidence = 0.08d;
     private int musicRecognitionRateLimitPerMinute = 12;
@@ -488,6 +489,10 @@ public class ConfigManager {
                     if (recognitionNode.has("index_build_threads")) {
                         musicRecognitionIndexBuildThreads = recognitionNode.get("index_build_threads").asInt();
                     }
+                    if (recognitionNode.has("index_auto_full_rebuild_enabled")) {
+                        musicRecognitionIndexAutoFullRebuildEnabled =
+                                recognitionNode.get("index_auto_full_rebuild_enabled").asBoolean();
+                    }
                     if (recognitionNode.has("minimum_matching_landmarks")) {
                         musicRecognitionMinimumMatchingLandmarks = recognitionNode.get("minimum_matching_landmarks").asInt();
                     }
@@ -576,11 +581,11 @@ public class ConfigManager {
             logger.info("  日志: access={}, operation={}, database={}, retentionDays={}",
                     loggingAccessEnabled, loggingOperationEnabled,
                     loggingDatabase.isBlank() ? "(主库名_logs)" : loggingDatabase, loggingRetentionDays);
-            logger.info("  听歌识曲: enabled={}, maxUploadBytes={}, sampleDuration={}..{}s, rateLimit={}/min, maxConcurrent={}, indexBuildThreads={}",
+            logger.info("  听歌识曲: enabled={}, maxUploadBytes={}, sampleDuration={}..{}s, rateLimit={}/min, maxConcurrent={}, indexBuildThreads={}, autoFullRebuild={}",
                     musicRecognitionEnabled, musicRecognitionMaxUploadBytes,
                     musicRecognitionMinSampleDurationSeconds, musicRecognitionMaxSampleDurationSeconds,
                     musicRecognitionRateLimitPerMinute, musicRecognitionMaxConcurrentRequests,
-                    musicRecognitionIndexBuildThreads);
+                    musicRecognitionIndexBuildThreads, musicRecognitionIndexAutoFullRebuildEnabled);
         } catch (Exception e) {
             logger.error("加载配置时出错", e);
             clampPerformanceConfig();
@@ -1193,6 +1198,9 @@ public class ConfigManager {
     public int getMusicRecognitionMaxSampleDurationSeconds() { return musicRecognitionMaxSampleDurationSeconds; }
     public int getMusicRecognitionIndexMaxTrackDurationSeconds() { return musicRecognitionIndexMaxTrackDurationSeconds; }
     public int getMusicRecognitionIndexBuildThreads() { return musicRecognitionIndexBuildThreads; }
+    public boolean isMusicRecognitionIndexAutoFullRebuildEnabled() {
+        return musicRecognitionIndexAutoFullRebuildEnabled;
+    }
     public int getMusicRecognitionMinimumMatchingLandmarks() { return musicRecognitionMinimumMatchingLandmarks; }
     public double getMusicRecognitionMinimumConfidence() { return musicRecognitionMinimumConfidence; }
     public int getMusicRecognitionRateLimitPerMinute() { return musicRecognitionRateLimitPerMinute; }

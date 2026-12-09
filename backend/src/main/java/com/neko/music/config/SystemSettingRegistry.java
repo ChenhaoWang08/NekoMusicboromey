@@ -165,6 +165,8 @@ public final class SystemSettingRegistry {
                     1, 7200, "超过该时长的曲目不建声纹索引").restart(),
             number("music_recognition.index_build_threads", Group.RECOGNITION, "索引构建线程数", "8",
                     1, 16, "并行生成声纹的线程数，按 CPU 与内存调整").restart(),
+            flag("music_recognition.index_auto_full_rebuild_enabled", Group.RECOGNITION, "自动全量重建声纹索引", true,
+                    "关闭后主进程仍自动增量索引新歌，但不在服务进程内执行高内存全量重建").restart(),
             number("music_recognition.minimum_matching_landmarks", Group.RECOGNITION, "最少匹配特征点", "6",
                     1, 1000, "低于该数量判为无法识别").restart(),
             decimal("music_recognition.minimum_confidence", Group.RECOGNITION, "最低置信度", "0.08",

@@ -157,12 +157,14 @@ public final class SystemSettingRegistry {
                     "仅匹配本站曲库，不调用第三方接口").restart(),
             number("music_recognition.max_upload_bytes", Group.RECOGNITION, "上传上限（字节）", "8388608",
                     1, 1073741824, "客户端上传录音的最大体积").restart(),
+            // 上限与 ConfigManager 实际生效的钳制范围保持一致：超出的值存得进去却不生效，
+            // 曾出现过“最短采样”填 60、实际按 15 秒执行并拒掉所有较短录音的情况。
             number("music_recognition.min_sample_duration_seconds", Group.RECOGNITION, "最短采样（秒）", "3",
-                    1, 600, "可识别的最短录音时长").restart(),
+                    1, 15, "可识别的最短录音时长，须不大于最长采样").restart(),
             number("music_recognition.max_sample_duration_seconds", Group.RECOGNITION, "最长采样（秒）", "20",
-                    1, 600, "可识别的最长录音时长").restart(),
+                    1, 120, "可识别的最长录音时长").restart(),
             number("music_recognition.index_max_track_duration_seconds", Group.RECOGNITION, "索引曲目最长（秒）", "900",
-                    1, 7200, "超过该时长的曲目不建声纹索引").restart(),
+                    1, 3600, "超过该时长的曲目不建声纹索引；建索引时每秒音频约占 32 KB 堆内存").restart(),
             number("music_recognition.index_build_threads", Group.RECOGNITION, "索引构建线程数", "8",
                     1, 16, "并行生成声纹的线程数，按 CPU 与内存调整").restart(),
             flag("music_recognition.index_auto_full_rebuild_enabled", Group.RECOGNITION, "自动全量重建声纹索引", true,

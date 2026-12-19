@@ -1,11 +1,17 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.neko.music",
       "sha256_cert_fingerprints": [
-        "53:A6:4C:DB:14:91:A2:B2:8A:3D:30:9E:41:E9:2A:DD:BA:BC:C6:91:B8:FB:5B:DC:1B:A3:9E:C8:6E:81:7F:A2"
+        "53:A6:4C:DB:14:91:A2:B2:8A:3D:30:9E:41:E9:2A:DD:BA:BC:C6:91:B8:FB:5B:DC:1B:A3:9E:C8:6E:81:7F:A2",
+        "28:F4:4D:13:41:04:FF:4A:01:E4:03:45:12:97:CB:2E:62:07:F3:86:D7:24:34:72:E3:3B:A5:2A:EC:1A:65:6C",
+        "EE:88:5B:DE:2B:73:AB:2E:0E:E7:99:CB:BA:D1:EB:E9:FE:ED:34:05:F9:88:85:AC:67:61:2C:59:AC:9B:52:F8",
+        "46:BC:CC:A9:38:00:FB:B2:55:FD:C8:7F:9A:FE:AE:3F:18:60:51:E9:D7:D9:C2:5E:E6:02:6C:31:4C:22:F2:67"
       ]
     }
   }

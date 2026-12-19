@@ -191,8 +191,9 @@ public class AdminPluginsHandler extends ApiServlet {
         }
         Cookie cookie = new Cookie("neko_plugin_ui_token", token);
         cookie.setHttpOnly(true);
-        cookie.setSecure(request.isSecure()
-                || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto")));
+        // 管理员令牌 Cookie 一律只允许 HTTPS 发送；即使后端收到明文回源请求，
+        // 也不能下发不带 Secure 的管理员凭据（localhost 开发时浏览器仍允许 Secure Cookie）。
+        cookie.setSecure(true);
         cookie.setPath(request.getContextPath() + "/api/admin/plugins/" + pluginId + "/ui/");
         cookie.setMaxAge(300);
         cookie.setAttribute("SameSite", "Strict");

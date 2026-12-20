@@ -101,6 +101,27 @@ class PluginBytecodeTransformerTest {
         assertTrue(called.get());
     }
 
+    @Test
+    void transformsComplexHandlerWithoutVerifierError() throws Exception {
+        String target = "com.neko.music.handlers.MusicSearchHandler";
+        String internal = "com/neko/music/handlers/MusicSearchHandler";
+        HookRegistry.global().register("test", target, "searchMusic",
+                "(Ljava/lang/String;)", 100, new MethodHook(null, (call, result) -> result, null));
+
+        byte[] original;
+        try (var in = ClassLoader.getSystemResourceAsStream(internal + ".class")) {
+            original = in.readAllBytes();
+        }
+        byte[] transformed = new PluginBytecodeTransformer(HookRegistry.global())
+                .transform(null, internal, null, null, original);
+        assertTrue(transformed != null,
+                () -> "复杂 Handler 转换失败: "
+                        + HookRegistry.global().takeInstrumentationError(target));
+
+        Class<?> type = new ChildFirstClassLoader(target, transformed).loadClass(target);
+        assertTrue(type.getDeclaredMethods().length > 0);
+    }
+
     private static Class<?> transform() throws Exception {
         byte[] original;
         try (var in = HookTargetSample.class.getResourceAsStream("HookTargetSample.class")) {

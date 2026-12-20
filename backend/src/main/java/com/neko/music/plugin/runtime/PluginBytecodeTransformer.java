@@ -27,6 +27,15 @@ public final class PluginBytecodeTransformer implements ClassFileTransformer {
     private static final Type ENTER_RESULT = Type.getType(PluginMethodDispatcher.EnterResult.class);
     private static final Type OBJECT = Type.getType(Object.class);
     private static final Type THROWABLE = Type.getType(Throwable.class);
+    /**
+     * Hook 临时局部变量的起始槽位。
+     *
+     * <p>不能在原方法尚未遍历完时调用 {@link LocalVariablesSorter#newLocal(Type)}：
+     * 该方法此时还不知道原方法后续会使用到的局部变量槽位，复杂方法可能因此把
+     * argumentsLocal 分配到原方法自己的局部变量上。使用远离普通业务局部变量的固定区域，
+     * 再由 ClassWriter 重新计算 maxLocals，避免重转换后出现 VerifyError。</p>
+     */
+    private static final int INJECTED_LOCAL_BASE = 1024;
 
     private final HookRegistry registry;
 
@@ -48,7 +57,10 @@ public final class PluginBytecodeTransformer implements ClassFileTransformer {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
             ClassWriter writer = new LoaderAwareClassWriter(reader, loader);
-            reader.accept(new PluginClassVisitor(owner, writer), ClassReader.SKIP_FRAMES);
+            // 展开原始 StackMapTable。LocalVariablesSorter 要求 EXPAND_FRAMES；
+            // 同时由 COMPUTE_FRAMES 在写出阶段基于完整控制流重新计算帧，避免复杂方法
+            // 中注入局部变量后出现 VerifyError。
+            reader.accept(new PluginClassVisitor(owner, writer), ClassReader.EXPAND_FRAMES);
             return writer.toByteArray();
         } catch (Throwable e) {
             registry.recordInstrumentationError(owner, e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -110,6 +122,7 @@ public final class PluginBytecodeTransformer implements ClassFileTransformer {
         private int argumentsLocal;
         private int returnLocal;
         private int throwableLocal;
+        private int nextInjectedLocal = INJECTED_LOCAL_BASE;
 
         private PluginMethodVisitor(String owner, String superName, int access, String methodName, String descriptor,
                                     MethodVisitor delegate) {
@@ -286,15 +299,21 @@ public final class PluginBytecodeTransformer implements ClassFileTransformer {
             }
             super.visitTryCatchBlock(tryStart, tryEnd, exceptionHandler, null);
 
-            argumentsLocal = newLocal(Type.getType(Object[].class));
-            returnLocal = returnType.getSort() == Type.VOID ? -1 : newLocal(returnType);
-            throwableLocal = newLocal(THROWABLE);
+            argumentsLocal = newInjectedLocal(Type.getType(Object[].class));
+            returnLocal = returnType.getSort() == Type.VOID ? -1 : newInjectedLocal(returnType);
+            throwableLocal = newInjectedLocal(THROWABLE);
 
             if (!constructor) {
                 emitAdviceEntry(true);
                 super.visitLabel(tryStart);
                 adviceStarted = true;
             }
+        }
+
+        private int newInjectedLocal(Type type) {
+            int local = nextInjectedLocal;
+            nextInjectedLocal += type.getSize();
+            return local;
         }
 
         private void emitAdviceEntry(boolean allowCancellation) {

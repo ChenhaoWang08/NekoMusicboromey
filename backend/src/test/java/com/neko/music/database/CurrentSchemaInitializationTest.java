@@ -69,6 +69,17 @@ class CurrentSchemaInitializationTest {
             assertTrue(table(commands, "music_comments").contains("client_ip"));
             assertFalse(table(commands, "music_comments").contains("deleted"));
             assertTrue(table(commands, "app_release").contains("pending_effective_at"));
+            String legalDocuments = table(commands, "legal_documents");
+            for (String column : List.of("doc_type", "published_date", "updated_date",
+                    "effective_date", "modified_at")) {
+                assertTrue(legalDocuments.contains(column), column);
+            }
+            String legalTranslations = table(commands, "legal_document_translations");
+            for (String column : List.of("doc_type", "locale", "title", "summary",
+                    "content", "content_hash", "updated_at")) {
+                assertTrue(legalTranslations.contains(column), column);
+            }
+            assertTrue(legalTranslations.contains("fk_legal_translation_doc"));
             String access = table(commands, "access_log");
             for (String column : List.of("duration_us", "seo_render", "user_name",
                     "threat_engine_version", "idx_access_occurred_path", "idx_access_occurred_user")) {

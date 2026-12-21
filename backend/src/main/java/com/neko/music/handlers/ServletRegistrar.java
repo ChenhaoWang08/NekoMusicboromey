@@ -140,6 +140,10 @@ public final class ServletRegistrar {
         ServletHolder versionHolder = new ServletHolder(new VersionJsonHandler());
         context.addServlet(versionHolder, "/version");
 
+        // 全端统一的隐私政策 / 用户协议（公开、可被 CDN 缓存）
+        ServletHolder legalDocumentsHolder = new ServletHolder(new LegalDocumentsHandler());
+        context.addServlet(legalDocumentsHolder, LegalDocumentsHandler.PATH);
+
         // 客户端切换自定义音乐连接源前读取的 AGPL 来源清单
         ServletHolder agplSourceManifestHolder = new ServletHolder(new AgplSourceManifestHandler());
         context.addServlet(agplSourceManifestHolder, AgplSourceManifestHandler.PATH);
@@ -234,6 +238,10 @@ public final class ServletRegistrar {
         // 系统设置（管理员及以上）：/api/admin/settings
         ServletHolder adminSettingsHolder = new ServletHolder(new AdminSettingsHandler());
         context.addServlet(adminSettingsHolder, "/api/admin/settings");
+
+        // 法律文档（管理员及以上）：/api/admin/legal
+        ServletHolder adminLegalHolder = new ServletHolder(new AdminLegalHandler());
+        context.addServlet(adminLegalHolder, "/api/admin/legal");
 
         // 插件管理（管理员及以上）：列表、上传、热加载、热卸载、热重载
         jakarta.servlet.MultipartConfigElement pluginMultipartConfig =

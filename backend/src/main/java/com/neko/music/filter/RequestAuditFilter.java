@@ -125,7 +125,9 @@ public class RequestAuditFilter implements Filter {
             new OperationRule("/api/admin/releases/upload", Set.of("POST"), "客户端更新", "上传客户端安装包"),
             new OperationRule("/api/admin/releases", Set.of("PUT"), "客户端更新", "更新客户端版本号"),
             // VIP 价目
-            new OperationRule("/api/admin/vip/pricing", Set.of("PUT"), "VIP 定价", "修改 VIP 价目"));
+            new OperationRule("/api/admin/vip/pricing", Set.of("PUT"), "VIP 定价", "修改 VIP 价目"),
+            // 法律文档（隐私政策 / 用户协议）
+            new OperationRule("/api/admin/legal", Set.of("PUT"), "运营内容", "修改法律文档"));
 
     /** 模块兜底表：没有命中操作规则的后台路径按它归类（只用于模块名）。 */
     private static final List<String[]> ADMIN_MODULES = List.of(
@@ -135,6 +137,7 @@ public class RequestAuditFilter implements Filter {
             new String[] { "/api/admin/plugins", "插件管理" },
             new String[] { "/api/admin/releases", "客户端更新" },
             new String[] { "/api/admin/vip/pricing", "VIP 定价" },
+            new String[] { "/api/admin/legal", "运营内容" },
             new String[] { "/api/admin/music", "音乐管理" },
             new String[] { "/api/admin/audit", "审核管理" },
             new String[] { "/api/admin/current", "管理员会话" },

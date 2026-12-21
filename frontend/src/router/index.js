@@ -146,11 +146,23 @@ const router = createRouter({
     {
       path: '/privacy',
       name: 'privacy',
-      component: () => import('@/views/PrivacyPolicyView.vue'),
+      component: () => import('@/views/LegalDocumentView.vue'),
+      props: { docType: 'privacy_policy' },
       meta: {
         title: '隐私政策 - Neko歌姬计划',
         description: '了解 Neko歌姬计划如何收集、使用、保存和保护用户信息。',
         keywords: '隐私政策,个人信息保护,Neko歌姬计划'
+      }
+    },
+    {
+      path: '/terms',
+      name: 'terms',
+      component: () => import('@/views/LegalDocumentView.vue'),
+      props: { docType: 'user_agreement' },
+      meta: {
+        title: '用户协议 - Neko歌姬计划',
+        description: '了解使用 Neko歌姬计划网站与客户端服务时的权利和义务。',
+        keywords: '用户协议,服务条款,Neko歌姬计划'
       }
     },
     {
@@ -429,6 +441,17 @@ const router = createRouter({
           }
         },
         {
+          path: 'legal',
+          name: 'admin-legal',
+          component: () => import('@/views/admin/AdminLegalView.vue'),
+          beforeEnter: adminGuard,
+          meta: {
+            title: '隐私与协议 - Neko歌姬计划',
+            description: '维护全端统一获取的隐私政策与用户协议。',
+            keywords: '隐私政策,用户协议,法律文档,运营,管理'
+          }
+        },
+        {
           path: 'plugins',
           name: 'admin-plugins',
           component: () => import('@/views/admin/AdminPluginsView.vue'),
@@ -536,6 +559,7 @@ const ROUTE_TITLE_KEYS = {
   'tools-lyr': 'route.toolsLyr',
   about: 'route.about',
   privacy: 'route.privacy',
+  terms: 'route.terms',
   download: 'route.download',
   upload: 'route.upload',
   search: 'route.search',
@@ -559,6 +583,7 @@ const ROUTE_TITLE_KEYS = {
   'admin-vip-pricing': 'route.adminVipPricing',
   'admin-releases': 'route.adminReleases',
   'admin-settings': 'route.adminSettings',
+  'admin-legal': 'route.adminLegal',
   'admin-plugins': 'route.adminPlugins',
   'admin-logs': 'route.adminLogs',
   detail: 'route.detail',

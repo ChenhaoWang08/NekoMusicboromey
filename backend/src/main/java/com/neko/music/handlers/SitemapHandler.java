@@ -133,6 +133,7 @@ public class SitemapHandler extends HttpServlet {
         appendUrl(sb, base + "/download", null, "monthly", "0.8", null);
         appendUrl(sb, base + "/about", null, "monthly", "0.6", null);
         appendUrl(sb, base + "/privacy", null, "yearly", "0.3", null);
+        appendUrl(sb, base + "/terms", null, "yearly", "0.3", null);
 
         sb.append("</urlset>\n");
         return sb.toString();

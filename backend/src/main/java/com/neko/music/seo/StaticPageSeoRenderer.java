@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.neko.music.Main;
+import com.neko.music.database.LegalDocumentDatabaseManager;
+import com.neko.music.model.LegalDocument;
 import com.neko.music.service.AppReleaseService;
 import com.neko.music.util.ClientReleaseStorage;
 import com.neko.music.util.HtmlEscaper;
@@ -47,7 +49,8 @@ public final class StaticPageSeoRenderer {
             "D8558F3D52699B60E489A1D52F332998";
 
     private static final Set<String> STATIC_PAGES = Set.of(
-            "/", "/lxmusic", "/tools-lyr", "/download", "/about", "/privacy", "/ranking", "/latest", "/search");
+            "/", "/lxmusic", "/tools-lyr", "/download", "/about", "/privacy", "/terms",
+            "/ranking", "/latest", "/search");
 
     public static boolean isStaticPage(String path) {
         return STATIC_PAGES.contains(normalizePath(path));
@@ -70,7 +73,7 @@ public final class StaticPageSeoRenderer {
         return html(page, base, pageUrl, buildJsonLd(page, base, pageUrl));
     }
 
-    private record Section(String heading, List<String> paragraphs, List<String> bullets) {
+    record Section(String heading, List<String> paragraphs, List<String> bullets) {
 
     }
 
@@ -104,6 +107,8 @@ public final class StaticPageSeoRenderer {
                 aboutPage();
             case "/privacy" ->
                 privacyPage();
+            case "/terms" ->
+                termsPage();
             case "/ranking" ->
                 rankingPage(base);
             case "/latest" ->
@@ -460,7 +465,31 @@ public final class StaticPageSeoRenderer {
     }
 
     private Page privacyPage() {
-        List<Section> sections = List.of(
+        LegalDocument doc = currentLegalDocument(LegalDocument.TYPE_PRIVACY_POLICY);
+        List<Section> sections = doc == null ? fallbackPrivacySections() : markdownSections(doc.content());
+        return new Page("/privacy",
+                "隐私政策 - Neko歌姬计划",
+                "了解 Neko歌姬计划如何收集、使用、保存和保护用户信息。",
+                "隐私政策,个人信息保护,Neko歌姬计划",
+                doc == null ? "隐私政策" : doc.title(),
+                doc == null ? "我们如何收集、使用与保护你的信息。" : doc.summary(),
+                "隐私政策 Privacy", sections, List.of(), false, false, "", List.of());
+    }
+
+    private Page termsPage() {
+        LegalDocument doc = currentLegalDocument(LegalDocument.TYPE_USER_AGREEMENT);
+        List<Section> sections = doc == null ? fallbackTermsSections() : markdownSections(doc.content());
+        return new Page("/terms",
+                "用户协议 - Neko歌姬计划",
+                "了解使用 Neko歌姬计划网站与客户端服务时的权利和义务。",
+                "用户协议,服务条款,Neko歌姬计划",
+                doc == null ? "用户协议" : doc.title(),
+                doc == null ? "使用 Neko歌姬计划服务前请阅读本协议。" : doc.summary(),
+                "用户协议 Terms", sections, List.of(), false, false, "", List.of());
+    }
+
+    private static List<Section> fallbackPrivacySections() {
+        return List.of(
                 paragraph("总则",
                         "本页概述 Neko歌姬计划如何收集、使用与保护用户信息。",
                         "完整条款以 Web 播放器内的隐私政策页面为准。"),
@@ -477,13 +506,112 @@ public final class StaticPageSeoRenderer {
                         "可申请删除账号及相关数据。",
                         "可通过 support@nekocore.cn 联系我们行使权利。"))
         );
-        return new Page("/privacy",
-                "隐私政策 - Neko歌姬计划",
-                "了解 Neko歌姬计划如何收集、使用、保存和保护用户信息。",
-                "隐私政策,个人信息保护,Neko歌姬计划",
-                "隐私政策",
-                "我们如何收集、使用与保护你的信息。",
-                "隐私政策 Privacy", sections, List.of(), false, false, "", List.of());
+    }
+
+    private static List<Section> fallbackTermsSections() {
+        return List.of(
+                paragraph("服务说明",
+                        "Neko歌姬计划提供音乐搜索、播放、收藏、歌单与客户端等服务。",
+                        "完整条款以 Web 播放器内的用户协议页面为准。"),
+                bullets("使用规范", List.of(
+                        "遵守法律法规与第三方平台规则。",
+                        "不得滥用、攻击或干扰服务正常运行。",
+                        "尊重版权与开源许可。"))
+        );
+    }
+
+    private static LegalDocument currentLegalDocument(String type) {
+        try {
+            LegalDocumentDatabaseManager manager = Main.getLegalDocumentDatabaseManager();
+            if (manager != null) {
+                for (LegalDocument doc : manager.listAll()) {
+                    if (type.equals(doc.type()) && "zh-CN".equals(doc.locale())) {
+                        return doc;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("SEO 页读取法律文档失败，使用静态摘要: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * 把后台维护的 Markdown 精简为 SEO 页可用的标题 / 段落 / 列表结构。
+     * 只保留纯文本，避免把 Markdown 控制符原样暴露给搜索引擎。
+     */
+    static List<Section> markdownSections(String markdown) {
+        List<Section> sections = new ArrayList<>();
+        String heading = "";
+        List<String> paragraphs = new ArrayList<>();
+        List<String> bullets = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        for (String raw : (markdown == null ? "" : markdown).split("\\R", -1)) {
+            String line = raw.strip();
+            if (line.startsWith("## ")) {
+                flushParagraph(current, paragraphs);
+                if (!heading.isEmpty() || !paragraphs.isEmpty() || !bullets.isEmpty()) {
+                    sections.add(new Section(heading, List.copyOf(paragraphs), List.copyOf(bullets)));
+                }
+                paragraphs.clear();
+                bullets.clear();
+                heading = plainInline(line.substring(3)).trim();
+            } else if (line.startsWith("### ")) {
+                flushParagraph(current, paragraphs);
+                paragraphs.add(plainInline(line.substring(4)).trim());
+            } else if (line.isEmpty()) {
+                flushParagraph(current, paragraphs);
+            } else if (line.startsWith("- ") || line.startsWith("* ")) {
+                flushParagraph(current, paragraphs);
+                bullets.add(plainInline(line.substring(2)).trim());
+            } else if (line.startsWith("> ")) {
+                flushParagraph(current, paragraphs);
+                paragraphs.add(plainInline(line.substring(2)).trim());
+            } else if (line.startsWith("|")) {
+                flushParagraph(current, paragraphs);
+                if (!line.matches("^\\|[\\s|:-]+\\|$")) {
+                    List<String> cells = new ArrayList<>();
+                    for (String cell : line.split("\\|")) {
+                        String value = plainInline(cell).trim();
+                        if (!value.isEmpty()) {
+                            cells.add(value);
+                        }
+                    }
+                    if (!cells.isEmpty()) {
+                        paragraphs.add(String.join(" · ", cells));
+                    }
+                }
+            } else {
+                if (current.length() > 0) {
+                    current.append(' ');
+                }
+                current.append(line);
+            }
+        }
+        flushParagraph(current, paragraphs);
+        if (!heading.isEmpty() || !paragraphs.isEmpty() || !bullets.isEmpty()) {
+            sections.add(new Section(heading, List.copyOf(paragraphs), List.copyOf(bullets)));
+        }
+        return List.copyOf(sections);
+    }
+
+    private static void flushParagraph(StringBuilder current, List<String> paragraphs) {
+        if (current.length() == 0) {
+            return;
+        }
+        String text = plainInline(current.toString()).trim();
+        if (!text.isEmpty()) {
+            paragraphs.add(text);
+        }
+        current.setLength(0);
+    }
+
+    private static String plainInline(String text) {
+        String value = text == null ? "" : text;
+        value = value.replaceAll("\\*\\*(.+?)\\*\\*", "$1");
+        value = value.replaceAll("\\[([^]]+)]\\((https?://[^)]+|mailto:[^)]+)\\)", "$1（$2）");
+        return value;
     }
 
     private Page rankingPage(String base) {
@@ -895,6 +1023,7 @@ public final class StaticPageSeoRenderer {
                 .append(link(base + "/lxmusic", "落雪导入 LX Music")).append(" · ")
                 .append(link(base + "/tools-lyr", "逐字歌词工具 Lyrics Tool")).append(" · ")
                 .append(link(base + "/privacy", "隐私政策 Privacy")).append(" · ")
+                .append(link(base + "/terms", "用户协议 Terms")).append(" · ")
                 .append(link(base + "/download", "下载 Download")).append(" · ")
                 .append("<a href=\"").append(REPO).append("\" rel=\"noopener noreferrer\">GitHub</a> · ")
                 .append("<a href=\"").append(LICENSE_URL).append("\" rel=\"noopener noreferrer\">AGPL-3.0</a></p>\n");

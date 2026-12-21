@@ -13,6 +13,7 @@ import com.neko.music.service.*;
 import com.neko.music.plugin.runtime.PluginManager;
 import com.neko.music.database.VipPayOrderDatabaseManager;
 import com.neko.music.database.VipPricingDatabaseManager;
+import com.neko.music.database.LegalDocumentDatabaseManager;
 import com.neko.music.database.SystemSettingsDatabaseManager;
 import com.neko.music.database.UserNotificationDatabaseManager;
 import com.neko.music.service.UserNotificationService;
@@ -106,6 +107,7 @@ public class Main {
     private static IpRegionService ipRegionService;
     private static VipPricingDatabaseManager vipPricingDatabaseManager;
     private static VipPayOrderDatabaseManager vipPayOrderDatabaseManager;
+    private static LegalDocumentDatabaseManager legalDocumentDatabaseManager;
     private static SystemSettingsDatabaseManager systemSettingsDatabaseManager;
     private static VideoRenderJobStore videoRenderJobStore;
     private static VideoRenderQuotaService videoRenderQuotaService;
@@ -176,6 +178,7 @@ public class Main {
 
         vipPricingDatabaseManager = new VipPricingDatabaseManager(databaseManager);
         vipPayOrderDatabaseManager = new VipPayOrderDatabaseManager(databaseManager);
+        legalDocumentDatabaseManager = new LegalDocumentDatabaseManager(databaseManager);
 
         // 运行时配置来自 system_settings；空表写入出厂默认值，必须在配置依赖服务之前完成。
         systemSettingsDatabaseManager = new SystemSettingsDatabaseManager(databaseManager);
@@ -631,6 +634,10 @@ public class Main {
 
     public static VipPayOrderDatabaseManager getVipPayOrderDatabaseManager() {
         return vipPayOrderDatabaseManager;
+    }
+
+    public static LegalDocumentDatabaseManager getLegalDocumentDatabaseManager() {
+        return legalDocumentDatabaseManager;
     }
 
     public static SystemSettingsDatabaseManager getSystemSettingsDatabaseManager() {

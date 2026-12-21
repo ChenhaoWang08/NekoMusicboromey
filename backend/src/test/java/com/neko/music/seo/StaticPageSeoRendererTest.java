@@ -49,4 +49,37 @@ class StaticPageSeoRendererTest {
         assertTrue(html.contains("\"@type\":\"FAQPage\""));
         assertTrue(html.contains("逐字歌词工具 Lyrics Tool"));
     }
+
+    @Test
+    void legalPagesRenderStaticSummaryWhenDatabaseUnavailable() {
+        assertTrue(StaticPageSeoRenderer.isStaticPage("/privacy"));
+        assertTrue(StaticPageSeoRenderer.isStaticPage("/terms"));
+
+        String privacy = StaticPageSeoRenderer.create()
+                .render("/privacy", "https://music.example.com/");
+        assertTrue(privacy.contains("<title>隐私政策 - Neko歌姬计划</title>"));
+        assertTrue(privacy.contains("本页概述 Neko歌姬计划如何收集、使用与保护用户信息"));
+
+        String terms = StaticPageSeoRenderer.create()
+                .render("/terms", "https://music.example.com/");
+        assertTrue(terms.contains("<title>用户协议 - Neko歌姬计划</title>"));
+        assertTrue(terms.contains("Neko歌姬计划提供音乐搜索、播放、收藏、歌单与客户端等服务"));
+    }
+
+    @Test
+    void markdownSectionsStripInlineMarkdownAndKeepListItems() {
+        var sections = StaticPageSeoRenderer.markdownSections("""
+                ## 一、测试章节
+
+                包含 **加粗** 与 [链接](https://example.com)。
+
+                - 第一项
+                - 第二项
+                """);
+        org.junit.jupiter.api.Assertions.assertEquals(1, sections.size());
+        org.junit.jupiter.api.Assertions.assertEquals("一、测试章节", sections.get(0).heading());
+        assertTrue(sections.get(0).paragraphs().get(0).contains("包含 加粗 与 链接"));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                java.util.List.of("第一项", "第二项"), sections.get(0).bullets());
+    }
 }

@@ -17,6 +17,7 @@ const links = computed(() => [
   { label: t('footer.downloadClient'), to: '/download', icon: 'download' },
   { label: t('footer.about'), to: '/about', icon: 'info' },
   { label: t('footer.privacy'), to: '/privacy', icon: 'shield-check' },
+  { label: t('footer.userAgreement'), to: '/terms', icon: 'file-text' },
   { label: t('footer.qqGroup'), href: 'https://qm.qq.com/q/Q9HkDi6Ewk', icon: 'users' },
   {
     label: t('footer.emailSupport'),

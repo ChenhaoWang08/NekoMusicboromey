@@ -242,6 +242,40 @@ public class DatabaseInitializer {
             executeTableDdl(stmt, createVipPayOrders,
                     "vip_pay_orders 表已就绪", "创建 vip_pay_orders 表失败（可能已存在）");
 
+            // 全端统一法律文档：文档级元信息 + 各语言 Markdown 正文
+            String createLegalDocuments = """
+                CREATE TABLE IF NOT EXISTS legal_documents (
+                    doc_type VARCHAR(32) NOT NULL,
+                    published_date VARCHAR(10) NOT NULL DEFAULT '',
+                    updated_date VARCHAR(10) NOT NULL DEFAULT '',
+                    effective_date VARCHAR(10) NOT NULL DEFAULT '',
+                    updated_by INT NULL,
+                    modified_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (doc_type)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """;
+            executeTableDdl(stmt, createLegalDocuments,
+                    "legal_documents 表已就绪", "创建 legal_documents 表失败（可能已存在）");
+
+            String createLegalDocumentTranslations = """
+                CREATE TABLE IF NOT EXISTS legal_document_translations (
+                    doc_type VARCHAR(32) NOT NULL,
+                    locale VARCHAR(16) NOT NULL,
+                    title VARCHAR(255) NOT NULL,
+                    summary VARCHAR(1000) NOT NULL DEFAULT '',
+                    content MEDIUMTEXT NOT NULL,
+                    content_hash CHAR(64) NOT NULL,
+                    updated_by INT NULL,
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (doc_type, locale),
+                    CONSTRAINT fk_legal_translation_doc
+                        FOREIGN KEY (doc_type) REFERENCES legal_documents(doc_type) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """;
+            executeTableDdl(stmt, createLegalDocumentTranslations,
+                    "legal_document_translations 表已就绪",
+                    "创建 legal_document_translations 表失败（可能已存在）");
+
             createAppReleaseTable(stmt);
 
             logger.info("数据库表初始化完成");

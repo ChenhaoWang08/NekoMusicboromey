@@ -79,6 +79,7 @@ const navGroups = computed(() => {
     ops.push({ to: '/admin/releases', icon: 'package', label: '客户端更新' })
   }
   if (hasPermission('settings_view')) {
+    ops.push({ to: '/admin/legal', icon: 'file-text', label: '隐私与协议' })
     ops.push({ to: '/admin/settings', icon: 'settings', label: '系统设置' })
   }
   const plugins = []

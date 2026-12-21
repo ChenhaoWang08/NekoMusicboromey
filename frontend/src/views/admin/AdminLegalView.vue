@@ -4,8 +4,8 @@
       <div>
         <h1 class="subpage__title">隐私与协议</h1>
         <p class="subpage__desc">
-          全端统一从后端公开接口获取隐私政策与用户协议。保存后公开接口立即更新，
-          CDN 缓存最长约 1 分钟后完成全网刷新。
+          标题、摘要、日期和正文统一在一个输入框里维护；通过语言选择器切换语言，仍然共用同一个输入框，
+          各语言分别保存到数据库。保存后公开接口立即更新，CDN 缓存最长约 1 分钟后完成全网刷新。
         </p>
       </div>
       <div class="subpage__actions">
@@ -48,93 +48,77 @@
         </button>
       </div>
 
-      <section v-if="currentDoc" class="panel">
-        <div class="date-grid">
-          <label class="field">
-            <span class="field__label">发布日期</span>
-            <NInput v-model="currentDoc.publishedAt" type="date" :disabled="saving" />
-          </label>
-          <label class="field">
-            <span class="field__label">更新日期</span>
-            <NInput v-model="currentDoc.updatedAt" type="date" :disabled="saving" />
-          </label>
-          <label class="field">
-            <span class="field__label">生效日期</span>
-            <NInput v-model="currentDoc.effectiveAt" type="date" :disabled="saving" />
-          </label>
+      <section class="panel">
+        <div class="toolbar">
+          <div class="locale-picker">
+            <span class="field__label">编辑语言</span>
+            <NSelect
+              v-model="activeLocale"
+              :options="languageOptions"
+              aria-label="编辑语言"
+              :disabled="saving"
+            />
+          </div>
+          <p class="toolbar__hint">
+            使用同一份文档格式：顶部 <code>---</code> 之间填写
+            <code>title</code>、<code>summary</code>、<code>publishedAt</code>、<code>updatedAt</code>、<code>effectiveAt</code>，
+            下方直接写 Markdown 正文。切换语言只会切换这一个输入框的内容。
+          </p>
         </div>
 
-        <div class="locale-tabs" role="tablist" aria-label="语言版本">
-          <button
-            v-for="tag in locales"
-            :key="tag"
-            type="button"
-            role="tab"
-            class="locale-tab"
-            :class="{ 'locale-tab--active': activeLocale === tag }"
-            :aria-selected="activeLocale === tag"
-            @click="activeLocale = tag"
-          >
-            {{ localeName(tag) }}
-            <NTag v-if="hasTranslation(tag)" size="sm" variant="success">已配置</NTag>
-          </button>
+        <label class="field">
+          <span class="field__label">
+            {{ activeType === 'privacy_policy' ? '隐私政策' : '用户协议' }}
+            · {{ localeName(activeLocale) }}
+            <span class="field__hint">元信息 + Markdown 正文</span>
+          </span>
+          <NInput
+            :model-value="currentRaw"
+            textarea
+            :rows="28"
+            :disabled="saving"
+            :placeholder="placeholder"
+            @update:model-value="onDraftInput"
+          />
+        </label>
+
+        <div v-if="currentParsed.ok" class="meta-strip">
+          <NTag size="sm">标题：{{ currentParsed.value.title }}</NTag>
+          <NTag v-if="currentParsed.value.publishedAt" size="sm">
+            发布：{{ currentParsed.value.publishedAt }}
+          </NTag>
+          <NTag v-if="currentParsed.value.updatedAt" size="sm">
+            更新：{{ currentParsed.value.updatedAt }}
+          </NTag>
+          <NTag v-if="currentParsed.value.effectiveAt" size="sm">
+            生效：{{ currentParsed.value.effectiveAt }}
+          </NTag>
         </div>
+        <p v-else class="parse-error">
+          <NIcon name="triangle-alert" :size="16" />
+          {{ currentParsed.error }}
+        </p>
+      </section>
 
-        <div v-if="currentTranslation" class="editor-grid">
-          <div class="editor">
-            <label class="field">
-              <span class="field__label">标题（{{ localeName(activeLocale) }}）</span>
-              <NInput v-model="currentTranslation.title" placeholder="文档标题" :disabled="saving" />
-            </label>
-
-            <label class="field">
-              <span class="field__label">摘要</span>
-              <NInput
-                v-model="currentTranslation.summary"
-                textarea
-                :rows="2"
-                placeholder="展示在标题下方的简短说明"
-                :disabled="saving"
-              />
-            </label>
-
-            <label class="field">
-              <span class="field__label">
-                正文（Markdown）
-                <span class="field__hint">
-                  支持 ## 标题、### 子标题、**加粗**、- 列表、&gt; 提示、Markdown 表格与链接
-                </span>
-              </span>
-              <NInput
-                v-model="currentTranslation.content"
-                textarea
-                :rows="26"
-                placeholder="在这里粘贴或编写 Markdown 正文"
-                :disabled="saving"
-              />
-            </label>
+      <section class="preview">
+        <div class="preview__head">
+          <span class="preview__title">实时预览</span>
+          <NTag size="sm">{{ localeName(activeLocale) }}</NTag>
+        </div>
+        <div v-if="currentParsed.ok" class="preview__card">
+          <p class="preview__eyebrow">
+            {{ activeType === 'privacy_policy' ? '隐私政策' : '用户协议' }}
+          </p>
+          <h2 class="preview__heading">{{ currentParsed.value.title }}</h2>
+          <p v-if="currentParsed.value.summary" class="preview__summary">
+            {{ currentParsed.value.summary }}
+          </p>
+          <div class="preview__body">
+            <MarkdownContent :markdown="currentParsed.value.content" />
           </div>
-
-          <div class="preview">
-            <div class="preview__head">
-              <span class="preview__title">实时预览</span>
-              <NTag size="sm">{{ localeName(activeLocale) }}</NTag>
-            </div>
-            <div class="preview__card">
-              <p class="preview__eyebrow">
-                {{ activeType === 'privacy_policy' ? '隐私政策' : '用户协议' }}
-              </p>
-              <h2 class="preview__heading">
-                {{ currentTranslation.title || '（未填写标题）' }}
-              </h2>
-              <p v-if="currentTranslation.summary" class="preview__summary">
-                {{ currentTranslation.summary }}
-              </p>
-              <div class="preview__body">
-                <MarkdownContent :markdown="currentTranslation.content" />
-              </div>
-            </div>
-          </div>
+        </div>
+        <div v-else class="preview__card preview__card--error">
+          <p>{{ currentParsed.error }}</p>
         </div>
       </section>
     </template>
@@ -147,18 +131,33 @@ import { useRouter } from 'vue-router'
 import { localeName } from '@/i18n'
 import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
-import { NButton, NInput, NSpinner, NTag } from '@/ui'
+import { NButton, NInput, NSelect, NSpinner, NTag } from '@/ui'
 import MarkdownContent from '@/components/MarkdownContent.vue'
 import {
   fetchAdminLegalDocuments,
   saveAdminLegalDocuments,
 } from '@/api/legal.js'
+import {
+  serializeLegalDocument,
+  tryParseLegalDocument,
+} from '@/utils/legalDocumentFormat.js'
 
 const TYPE_META = [
   { key: 'privacy_policy', label: '隐私政策' },
   { key: 'user_agreement', label: '用户协议' },
 ]
 const LOCALES = ['zh-CN', 'zh-TW', 'zh-HK', 'en', 'ja', 'ko']
+const PLACEHOLDER = `---
+title: 文档标题
+summary: 摘要
+publishedAt: 2026-06-20
+updatedAt: 2026-11-08
+effectiveAt: 2026-11-08
+---
+
+## 正文标题
+
+在这里编写 Markdown 正文。`
 
 const router = useRouter()
 const toast = useToast()
@@ -170,11 +169,27 @@ const activeType = ref('privacy_policy')
 const activeLocale = ref('zh-CN')
 const locales = ref(LOCALES)
 const documents = reactive({})
+const drafts = reactive({})
 const baseline = ref('')
+const placeholder = PLACEHOLDER
 
-const currentDoc = computed(() => documents[activeType.value] || null)
-const currentTranslation = computed(
-  () => currentDoc.value?.translations?.[activeLocale.value] || null,
+const draftKey = (type, locale) => `${type}|${locale}`
+
+const currentKey = computed(() => draftKey(activeType.value, activeLocale.value))
+const currentRaw = computed(() => drafts[currentKey.value] ?? '')
+const currentParsed = computed(() => tryParseLegalDocument(currentRaw.value))
+
+const languageOptions = computed(() =>
+  locales.value.map((tag) => {
+    const raw = drafts[draftKey(activeType.value, tag)]
+    const parsed = raw ? tryParseLegalDocument(raw) : null
+    const configured = Boolean(parsed?.ok)
+    return {
+      value: tag,
+      label: localeName(tag),
+      description: configured ? '已配置' : '未配置',
+    }
+  }),
 )
 
 function emptyTranslation() {
@@ -183,89 +198,115 @@ function emptyTranslation() {
 
 function normalizeBundle(bundle) {
   const source = Array.isArray(bundle?.documents) ? bundle.documents : []
-  const next = {}
+  const nextDocs = {}
+  const nextDrafts = {}
+  const localeList = locales.value.length ? locales.value : LOCALES
   for (const meta of TYPE_META) {
     const found = source.find((item) => item.type === meta.key) || {}
     const translations = {}
-    for (const tag of LOCALES) {
-      const item = found.translations?.[tag]
-      translations[tag] = item
-        ? { title: item.title || '', summary: item.summary || '', content: item.content || '' }
-        : emptyTranslation()
-    }
-    next[meta.key] = {
+    const doc = {
       type: meta.key,
       publishedAt: found.publishedAt || '',
       updatedAt: found.updatedAt || '',
       effectiveAt: found.effectiveAt || '',
       translations,
     }
+    for (const tag of localeList) {
+      const item = found.translations?.[tag]
+      translations[tag] = item
+        ? { title: item.title || '', summary: item.summary || '', content: item.content || '' }
+        : emptyTranslation()
+      const configured = Boolean(
+        translations[tag].title.trim() || translations[tag].content.trim(),
+      )
+      nextDrafts[draftKey(meta.key, tag)] = configured
+        ? serializeLegalDocument(doc, translations[tag])
+        : ''
+    }
+    nextDocs[meta.key] = doc
   }
-  return next
+  return { docs: nextDocs, drafts: nextDrafts }
+}
+
+function onDraftInput(value) {
+  drafts[currentKey.value] = value ?? ''
+  const parsed = tryParseLegalDocument(value)
+  if (parsed.ok) {
+    const doc = documents[activeType.value]
+    if (doc) {
+      doc.publishedAt = parsed.value.publishedAt
+      doc.updatedAt = parsed.value.updatedAt
+      doc.effectiveAt = parsed.value.effectiveAt
+    }
+  }
 }
 
 function buildPayload() {
-  return TYPE_META.map((meta) => {
-    const doc = documents[meta.key]
+  const documentsPayload = []
+  const errors = []
+  const localeList = locales.value.length ? locales.value : LOCALES
+
+  for (const meta of TYPE_META) {
+    const doc = documents[meta.key] || {}
     const translations = {}
-    for (const tag of LOCALES) {
-      const item = doc?.translations?.[tag]
-      if (!item) continue
-      const title = (item.title || '').trim()
-      const content = item.content || ''
-      if (!title && !content.trim()) continue
+    const dates = {
+      publishedAt: doc.publishedAt || '',
+      updatedAt: doc.updatedAt || '',
+      effectiveAt: doc.effectiveAt || '',
+    }
+    for (const tag of localeList) {
+      const raw = drafts[draftKey(meta.key, tag)]
+      if (raw === undefined || !String(raw).trim()) continue
+      const parsed = tryParseLegalDocument(raw)
+      if (!parsed.ok) {
+        errors.push({ type: meta.key, locale: tag, message: parsed.error })
+        continue
+      }
+      if (!dates.publishedAt && parsed.value.publishedAt) dates.publishedAt = parsed.value.publishedAt
+      if (!dates.updatedAt && parsed.value.updatedAt) dates.updatedAt = parsed.value.updatedAt
+      if (!dates.effectiveAt && parsed.value.effectiveAt) dates.effectiveAt = parsed.value.effectiveAt
       translations[tag] = {
-        title,
-        summary: (item.summary || '').trim(),
-        content,
+        title: parsed.value.title,
+        summary: parsed.value.summary,
+        content: parsed.value.content,
       }
     }
-    return {
+    documentsPayload.push({
       type: meta.key,
-      publishedAt: doc?.publishedAt || '',
-      updatedAt: doc?.updatedAt || '',
-      effectiveAt: doc?.effectiveAt || '',
+      ...dates,
       translations,
-    }
-  })
+    })
+  }
+  return { documents: documentsPayload, errors }
 }
 
-const hasChanges = computed(() => JSON.stringify(buildPayload()) !== baseline.value)
-
-function hasTranslation(tag) {
-  const item = currentDoc.value?.translations?.[tag]
-  return Boolean(item && (item.title?.trim() || item.content?.trim()))
-}
+const hasChanges = computed(
+  () => JSON.stringify(buildPayload().documents) !== baseline.value,
+)
 
 function validatePayload(payload) {
+  if (payload.errors.length) {
+    const first = payload.errors[0]
+    activeType.value = first.type
+    activeLocale.value = first.locale
+    toast.error(`${localeName(first.locale)}：${first.message}`)
+    return false
+  }
+
   let filled = 0
-  for (const doc of payload) {
-    const label = doc.type === 'privacy_policy' ? '隐私政策' : '用户协议'
+  for (const doc of payload.documents) {
     for (const [tag, item] of Object.entries(doc.translations || {})) {
       filled++
-      if (!item.title && !item.content.trim()) continue
-      if (!item.title) {
-        toast.error(`${label} / ${localeName(tag)}：标题不能为空`)
-        activeType.value = doc.type
-        activeLocale.value = tag
-        return false
-      }
-      if (!item.content.trim()) {
-        toast.error(`${label} / ${localeName(tag)}：正文不能为空`)
-        activeType.value = doc.type
-        activeLocale.value = tag
-        return false
-      }
       if (item.content.length > 512 * 1024) {
-        toast.error(`${label} / ${localeName(tag)}：正文不能超过 512 KB`)
         activeType.value = doc.type
         activeLocale.value = tag
+        toast.error(`${localeName(tag)}：正文不能超过 512 KB`)
         return false
       }
       if (item.summary.length > 1000) {
-        toast.error(`${label} / ${localeName(tag)}：摘要不能超过 1000 个字符`)
         activeType.value = doc.type
         activeLocale.value = tag
+        toast.error(`${localeName(tag)}：摘要不能超过 1000 个字符`)
         return false
       }
     }
@@ -284,11 +325,16 @@ async function loadDocuments() {
     const data = await fetchAdminLegalDocuments()
     if (Array.isArray(data?.locales) && data.locales.length) {
       locales.value = data.locales
+      if (!locales.value.includes(activeLocale.value)) {
+        activeLocale.value = locales.value[0]
+      }
     }
-    const next = normalizeBundle(data)
+    const normalized = normalizeBundle(data)
     Object.keys(documents).forEach((key) => delete documents[key])
-    Object.assign(documents, next)
-    baseline.value = JSON.stringify(buildPayload())
+    Object.keys(drafts).forEach((key) => delete drafts[key])
+    Object.assign(documents, normalized.docs)
+    Object.assign(drafts, normalized.drafts)
+    baseline.value = JSON.stringify(buildPayload().documents)
   } catch (e) {
     loadError.value = e.message || '加载法律文档失败'
     toast.error(loadError.value)
@@ -300,12 +346,12 @@ async function loadDocuments() {
 
 async function saveDocuments() {
   if (!hasChanges.value) return
-  const nextPayload = buildPayload()
-  if (!validatePayload(nextPayload)) return
+  const payload = buildPayload()
+  if (!validatePayload(payload)) return
 
-  const previousPayload = JSON.parse(baseline.value || '[]')
-  const changed = nextPayload.filter((doc, index) => {
-    const before = previousPayload.find((item) => item.type === doc.type) || previousPayload[index]
+  const previous = JSON.parse(baseline.value || '[]')
+  const changed = payload.documents.filter((doc, index) => {
+    const before = previous.find((item) => item.type === doc.type) || previous[index]
     return JSON.stringify(doc) !== JSON.stringify(before)
   })
   if (!changed.length) return
@@ -363,7 +409,7 @@ onMounted(async () => {
 
 .subpage__desc {
   margin: 0;
-  max-width: 72ch;
+  max-width: 78ch;
   color: var(--n-text-muted);
   font-size: var(--n-text-sm);
   line-height: var(--n-leading-normal);
@@ -392,16 +438,14 @@ onMounted(async () => {
   padding: var(--n-space-8) 0;
 }
 
-.tabs,
-.locale-tabs {
+.tabs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--n-space-2);
   margin-bottom: var(--n-space-4);
 }
 
-.tab,
-.locale-tab {
+.tab {
   display: inline-flex;
   align-items: center;
   gap: var(--n-space-2);
@@ -419,8 +463,7 @@ onMounted(async () => {
     background var(--n-duration-fast) var(--n-ease);
 }
 
-.tab--active,
-.locale-tab--active {
+.tab--active {
   border-color: var(--n-accent-line);
   background: var(--n-accent-soft);
   color: var(--n-accent-strong);
@@ -431,12 +474,43 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--n-space-4);
+  padding: var(--n-space-5);
+  border: 1px solid var(--n-line);
+  border-radius: var(--n-radius-lg);
+  background: var(--n-surface);
 }
 
-.date-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--n-space-4);
+  padding-bottom: var(--n-space-4);
+  border-bottom: 1px solid var(--n-line-subtle);
+}
+
+.locale-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--n-space-2);
+  min-width: 220px;
+  flex: 0 0 auto;
+}
+
+.toolbar__hint {
+  flex: 1 1 320px;
+  margin: 0;
+  color: var(--n-text-faint);
+  font-size: var(--n-text-xs);
+  line-height: var(--n-leading-normal);
+}
+
+.toolbar__hint code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--n-surface-soft);
+  color: var(--n-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .field {
@@ -461,24 +535,23 @@ onMounted(async () => {
   font-weight: var(--n-weight-normal);
 }
 
-.editor-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--n-space-5);
-  align-items: start;
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--n-space-2);
 }
 
-.editor {
+.parse-error {
   display: flex;
-  flex-direction: column;
-  gap: var(--n-space-4);
-  min-width: 0;
+  align-items: center;
+  gap: var(--n-space-2);
+  margin: 0;
+  color: #ffb3b3;
+  font-size: var(--n-text-sm);
 }
 
 .preview {
-  min-width: 0;
-  position: sticky;
-  top: calc(var(--app-header-h, var(--n-header-height)) + var(--n-space-4));
+  margin-top: var(--n-space-5);
 }
 
 .preview__head {
@@ -495,12 +568,14 @@ onMounted(async () => {
 }
 
 .preview__card {
-  max-height: 72dvh;
-  overflow-y: auto;
   padding: var(--n-space-5);
   border: 1px solid var(--n-line);
   border-radius: var(--n-radius-lg);
   background: var(--n-surface);
+}
+
+.preview__card--error {
+  color: #ffb3b3;
 }
 
 .preview__eyebrow {
@@ -528,21 +603,5 @@ onMounted(async () => {
 .preview__body {
   border-top: 1px solid var(--n-line-subtle);
   padding-top: var(--n-space-4);
-}
-
-@media (max-width: 1100px) {
-  .editor-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .preview {
-    position: static;
-  }
-}
-
-@media (max-width: 720px) {
-  .date-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

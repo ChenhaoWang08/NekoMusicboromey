@@ -154,6 +154,33 @@ class MusicSearchRankerTest {
     }
 
     @Test
+    void clockSearchRanksExactThenPrefixThenEmbeddedTime() {
+        for (String text : List.of("5:20", "5：20")) {
+            var query = new MusicSearchRanker.MetadataQuery(text);
+            var exact = query.match(fields("5：20", "歌手", ""));
+            var prefix = query.match(fields("5:20AM", "刀酱", ""));
+            var embedded = query.match(fields("我在5:20睡觉13:14准时起 (主打个浪漫DJ版)", "DJ苏荷", ""));
+            assertTrue(prefix.score() > 0, text);
+            assertTrue(embedded.score() > 0, text);
+            assertTrue(exact.exactTitle());
+            assertTrue(exact.score() > prefix.score() && prefix.score() > embedded.score());
+            assertEquals(List.of("5:20"), query.terms());
+        }
+        assertTrue(queryScore(fields("我在5:20睡觉13：14准时起", "", ""), "13:14") > 0);
+        assertTrue(queryScore(fields("5:20AM", "", ""), "5：20am") > 0);
+    }
+
+    @Test
+    void clockSearchRequiresBothNumericBoundariesAndTheColon() {
+        for (String title : List.of("15:20", "5:200", "15：201", "520", "5月20日", "5 20", "20:05")) {
+            assertEquals(0, queryScore(fields(title, "歌手", "专辑"), "5:20"), title);
+        }
+        assertTrue(queryScore(fields("15:20 / 5：20", "", ""), "5:20") > 0);
+        assertEquals(0, queryScore(fields("5:20PM", "", ""), "5:20AM"));
+        assertEquals(0, queryScore(fields("5:20Amazon", "", ""), "5:20AM"));
+    }
+
+    @Test
     void exactTitlesWinEvenWhenTheyContainCommonWords() {
         for (String title : List.of("Rage Your Dream", "Got Your Number", "The Other Side", "Turn All The Lights On")) {
             var song = fields(title, "歌手", "专辑");

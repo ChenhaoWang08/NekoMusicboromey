@@ -94,6 +94,10 @@ public final class MusicSearchRanker {
         }
     }
 
+    // 时间式歌名只在整条输入符合格式时走专用路径。纯数字仍按歌曲 ID 处理。
+    private static final Pattern CLOCK_QUERY = Pattern.compile("[0-9]{1,2}[:：][0-9]{2}(?:am|pm)?",
+            Pattern.CASE_INSENSITIVE);
+
     /**
      * 把查询串切成词条：按分隔符拆分、去空白、去重并限制条数。
      * 单关键词查询返回单元素列表，行为与旧的整串匹配一致。
@@ -103,6 +107,9 @@ public final class MusicSearchRanker {
             return List.of();
         }
         String trimmed = rawQuery.trim();
+        if (CLOCK_QUERY.matcher(trimmed).matches()) {
+            return List.of(trimmed.replace('：', ':').toLowerCase(Locale.ROOT));
+        }
         String withoutQualifierGroups = WEAK_QUALIFIER_GROUP.matcher(trimmed).replaceAll(" ").trim();
         String searchable = withoutQualifierGroups.isEmpty() ? trimmed : withoutQualifierGroups;
         if (isFreeTextPhrase(searchable)) {
@@ -166,13 +173,23 @@ public final class MusicSearchRanker {
 
         private final String raw;
         private final String normalizedTitle;
+        private final Pattern clockPattern;
         private final List<String> terms;
 
         public MetadataQuery(String query) {
             raw = query;
             String collapsed = collapseWhitespace(query);
-            normalizedTitle = collapsed.toLowerCase(Locale.ROOT);
             terms = splitTerms(collapsed);
+            if (CLOCK_QUERY.matcher(collapsed).matches()) {
+                normalizedTitle = terms.getFirst();
+                // 仅由上面白名单中的数字、冒号和 am/pm 构造。SQL 和索引回表共用数字边界。
+                // 5:20 可紧跟 AM；显式输入 5:20AM 时不能把 Amazon 视为 AM。
+                String end = normalizedTitle.endsWith("m") ? "([^a-z0-9]|$)" : "([^0-9]|$)";
+                clockPattern = Pattern.compile("(^|[^0-9])(" + normalizedTitle.replace(":", "[:：]") + ")" + end);
+            } else {
+                normalizedTitle = collapsed.toLowerCase(Locale.ROOT);
+                clockPattern = null;
+            }
         }
 
         public String raw() {
@@ -183,10 +200,28 @@ public final class MusicSearchRanker {
             return terms;
         }
 
+        public Pattern clockPattern() {
+            return clockPattern;
+        }
+
         public MetadataMatch match(MusicFields fields) {
+            if (fields == null) {
+                return new MetadataMatch(0, false);
+            }
+            String title = collapseWhitespace(fields.title()).toLowerCase(Locale.ROOT);
+            if (clockPattern != null) {
+                if (normalizedTitle.equals(title.replace('：', ':'))) {
+                    return EXACT_TITLE;
+                }
+                var match = clockPattern.matcher(title);
+                if (!match.find()) {
+                    return new MetadataMatch(0, false);
+                }
+                int weight = match.start(2) == 0 ? TITLE_WEIGHTS.prefix() : TITLE_WEIGHTS.contains();
+                return new MetadataMatch(layeredScore(weight, 0, 0), false);
+            }
             // 完整标题相等时，不能因为拆词后的 your、the 等常用词而淘汰整首歌。
-            if (!normalizedTitle.isEmpty() && fields != null
-                    && normalizedTitle.equals(collapseWhitespace(fields.title()).toLowerCase(Locale.ROOT))) {
+            if (!normalizedTitle.isEmpty() && normalizedTitle.equals(title)) {
                 return EXACT_TITLE;
             }
             return new MetadataMatch(scoreConfident(fields, terms), false);

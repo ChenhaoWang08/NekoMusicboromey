@@ -13,6 +13,7 @@ import com.neko.music.database.DatabaseManager;
 import com.neko.music.search.SearchIndexBuilder;
 import com.neko.music.search.SearchScope;
 import com.neko.music.search.SearchSession;
+import com.neko.music.search.TitleIndex;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +54,15 @@ public final class SearchIndexService implements AutoCloseable {
     private ScheduledExecutorService scheduler;
     private volatile boolean closed;
     private volatile boolean started;
+    private volatile boolean opening;
+    // 新入库后插件可能立即重放。仅保存有限的待同步 ID，值用于区分同一 ID 的多次更新。
+    private final java.util.LinkedHashMap<Integer, Object> pending = new java.util.LinkedHashMap<>();
+
+    public List<Integer> pendingIds() {
+        synchronized (pending) {
+            return List.copyOf(pending.keySet());
+        }
+    }
 
     public SearchIndexService(ConfigManager config, DatabaseManager databaseManager) {
         this.config = config;
@@ -121,6 +131,18 @@ public final class SearchIndexService implements AutoCloseable {
         return search(query, limit, minExact, SearchScope.ALL);
     }
 
+    /** 空列表表示正常零命中。仅在关闭、未就绪或异常时返回 null，允许旧引擎接管。 */
+    public List<TitleIndex.Hit> searchTitles(String query) {
+        if (!enabled() || !config.isTitleLookupEnabled() || closed || !Files.exists(indexPath)
+                || ensureIndexer() == null || opening) return null;
+        try {
+            return SearchSession.titles(indexPath.toString(), query);
+        } catch (RuntimeException e) {
+            logger.warn("歌名索引不可用，回退旧检索", e);
+            return null;
+        }
+    }
+
     /** 只查歌名 / 歌手 / 专辑等元数据列。 */
     public List<SearchSession.SearchHit> searchMetadata(String query, int limit, int minExact) {
         return search(query, limit, minExact, SearchScope.METADATA);
@@ -133,6 +155,17 @@ public final class SearchIndexService implements AutoCloseable {
 
     private List<SearchSession.SearchHit> search(
             String query, int limit, int minExact, SearchScope scope) {
+        return search(query, limit, minExact, scope, 0);
+    }
+
+    /** 歌名已单独进行容错，补充召回不再枚举词典。 */
+    public List<SearchSession.SearchHit> supplement(String query, int limit, SearchScope scope, long deadline) {
+        if (System.nanoTime() - deadline >= 0) return List.of();
+        return search(query, limit, 1, scope, deadline);
+    }
+
+    private List<SearchSession.SearchHit> search(
+            String query, int limit, int minExact, SearchScope scope, long deadline) {
         if (!enabled() || query == null || query.isBlank() || closed) {
             return List.of();
         }
@@ -145,9 +178,11 @@ public final class SearchIndexService implements AutoCloseable {
             return List.of();
         }
         try {
-            SearchSession.SearchResult result = SearchSession.run(indexPath.toString(),
-                    new SearchSession.SearchRequest(query, scope, limit, 0, true, minExact,
-                            com.neko.music.search.FtsStore.DEFAULT_CANDIDATE_CAP));
+            var request = new SearchSession.SearchRequest(query, scope, limit, 0,
+                    deadline == 0 || scope == SearchScope.LYRICS, minExact,
+                    com.neko.music.search.FtsStore.DEFAULT_CANDIDATE_CAP);
+            var result = deadline == 0 ? SearchSession.run(indexPath.toString(), request)
+                    : SearchSession.supplement(indexPath.toString(), request, deadline);
             return result.items();
         } catch (Exception e) {
             logger.warn("索引查询失败，回退旧检索: query='{}', error={}", query, e.toString());
@@ -164,11 +199,20 @@ public final class SearchIndexService implements AutoCloseable {
         if (current == null) {
             return;
         }
+        Object change = new Object();
+        synchronized (pending) {
+            pending.putLast(musicId, change);
+            if (pending.size() > 80) pending.pollFirstEntry();
+        }
         submit(() -> {
             try {
                 current.refreshOne(musicId);
             } catch (Exception e) {
                 logger.warn("单曲索引刷新失败 musicId={}: {}", musicId, e.getMessage());
+            } finally {
+                synchronized (pending) {
+                    pending.remove(musicId, change);
+                }
             }
         });
     }
@@ -269,12 +313,15 @@ public final class SearchIndexService implements AutoCloseable {
                     (runnable, executor) -> logger.warn(
                             "索引写任务队列已满，本次任务已丢弃，交由周期刷新兜底"));
             SearchIndexBuilder created = indexer;
+            opening = true;
             submit(() -> {
                 try {
                     created.ensureReady();
                     logger.info("本地搜索索引就绪: {}", indexPath);
                 } catch (Exception e) {
                     logger.error("本地搜索索引构建失败", e);
+                } finally {
+                    opening = false;
                 }
             });
         } catch (Exception e) {

@@ -121,6 +121,73 @@ class SearchIndexBuilderRefreshTest {
                 SearchSession.SearchRequest.of("beta", 20))));
     }
 
+    @Test
+    void titleChangesFollowSingleTrackEventsPeriodicRefreshAndRebuild() throws Exception {
+        assertEquals(List.of(1), titleIds("alpha melody"));
+        try (Connection connection = openCatalog(); var statement = connection.createStatement()) {
+            statement.execute("INSERT INTO music(id, title, artist) VALUES(901, 'alpha melody', 'other')");
+            builder.refreshOne(901);
+            assertEquals(List.of(1, 901), titleIds("alpha melody"));
+
+            statement.execute("UPDATE music SET title='Rage Your Dream' WHERE id=901");
+            builder.refresh();
+            assertEquals(List.of(1), titleIds("alpha melody"));
+            assertEquals(List.of(901), titleIds("Rage Your Dream"));
+            assertEquals(List.of(901), titleIds("RYD"));
+
+            builder.rebuildAll();
+            assertEquals(List.of(901), titleIds("Rage Your Dream"));
+            statement.execute("DELETE FROM music WHERE id=901");
+            builder.removeOne(901);
+            assertTrue(titleIds("Rage Your Dream").isEmpty());
+            assertEquals(List.of(1), titleIds("alpha melody"));
+
+            statement.execute("DELETE FROM music WHERE id=1");
+            builder.refresh();
+            assertTrue(titleIds("alpha melody").isEmpty());
+        }
+    }
+
+    @Test
+    void titleWriteFailureRollsBackBodyAndCanBeRetried() throws Exception {
+        // FtsStore.put 已写正文和映射，再写标题。故意只使最后一步失败。
+        try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + index);
+             var statement = db.createStatement()) {
+            statement.execute("""
+                    CREATE TRIGGER reject_title BEFORE INSERT ON title_lookup
+                    BEGIN SELECT RAISE(ABORT, 'test title failure'); END
+                    """);
+        }
+        try (Connection connection = openCatalog(); var statement = connection.createStatement()) {
+            statement.execute("UPDATE music SET title='quartz ocean' WHERE id=1");
+        }
+        builder.refreshOne(1);
+        assertThrows(IllegalStateException.class, builder::refresh);
+        assertEquals(List.of(1), titleIds("alpha melody"));
+        assertTrue(titleIds("quartz ocean").isEmpty());
+        assertEquals(List.of("1"), ids(SearchSession.run(index.toString(),
+                SearchSession.SearchRequest.of("alpha", 20))));
+        assertTrue(ids(SearchSession.run(index.toString(),
+                SearchSession.SearchRequest.of("quartz", 20))).isEmpty());
+
+        // 失败不能留下悬挂写锁或新指纹，否则这次重试无法发布正文和标题。
+        try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + index);
+             var statement = db.createStatement()) {
+            statement.execute("DROP TRIGGER reject_title");
+        }
+        builder.refreshOne(1);
+        assertTrue(titleIds("alpha melody").isEmpty());
+        assertEquals(List.of(1), titleIds("quartz ocean"));
+        assertTrue(ids(SearchSession.run(index.toString(),
+                SearchSession.SearchRequest.of("alpha", 20))).isEmpty());
+        assertEquals(List.of("1"), ids(SearchSession.run(index.toString(),
+                SearchSession.SearchRequest.of("quartz", 20))));
+    }
+
+    private List<Integer> titleIds(String query) {
+        return SearchSession.titles(index.toString(), query).stream().map(TitleIndex.Hit::id).toList();
+    }
+
     private static List<String> ids(SearchSession.SearchResult result) {
         return result.items().stream().map(SearchSession.SearchHit::trackId).toList();
     }

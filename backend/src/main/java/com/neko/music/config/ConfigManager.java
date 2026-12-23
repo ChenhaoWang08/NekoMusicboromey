@@ -153,6 +153,7 @@ public class ConfigManager {
 
     /** 本地搜索索引（SQLite FTS5）：灰度开关、文件路径、周期增量刷新间隔 */
     private boolean searchIndexEnabled = true;
+    private volatile boolean titleLookupEnabled = true;
     private String searchIndexPath = "data/search.db";
     private int searchIndexRefreshSeconds = 300;
 
@@ -471,6 +472,9 @@ public class ConfigManager {
                 if (searchIndexNode != null) {
                     if (searchIndexNode.has("enabled")) {
                         searchIndexEnabled = searchIndexNode.get("enabled").asBoolean();
+                    }
+                    if (searchIndexNode.has("title_lookup")) {
+                        titleLookupEnabled = searchIndexNode.get("title_lookup").asBoolean(true);
                     }
                     if (searchIndexNode.has("path")) {
                         searchIndexPath = searchIndexNode.get("path").asText("data/search.db").trim();
@@ -1092,6 +1096,7 @@ public class ConfigManager {
     public int getMusicRecognitionFfmpegTimeoutSeconds() { return musicRecognitionFfmpegTimeoutSeconds; }
     public int getMusicRecognitionIndexFfmpegTimeoutSeconds() { return musicRecognitionIndexFfmpegTimeoutSeconds; }
 
+    public boolean isTitleLookupEnabled() { return titleLookupEnabled; }
     public boolean isSearchIndexEnabled() { return searchIndexEnabled; }
     public String getSearchIndexPath() { return searchIndexPath; }
     public int getSearchIndexRefreshSeconds() { return searchIndexRefreshSeconds; }

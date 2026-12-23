@@ -11,6 +11,7 @@
 package com.neko.music.search;
 
 import com.neko.music.util.LyricsPlainTextExtractor;
+import com.neko.music.util.PinyinUtil;
 import com.neko.music.util.NekoLyrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -227,6 +228,12 @@ public final class SearchIndexBuilder implements AutoCloseable {
                     (Instant.now().getEpochSecond() - startedAt) * 1000, indexPath);
         } catch (Exception e) {
             if (store != null) {
+                // close 会提交挂起事务，必须先撤销失败批次，避免只更新指纹而漏掉倒排。
+                try {
+                    store.rollback();
+                } catch (Exception rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
                 store.close();
                 store = null;
             }
@@ -480,8 +487,11 @@ public final class SearchIndexBuilder implements AutoCloseable {
 
         FtsStore.DocTokens doc = new FtsStore.DocTokens();
         doc.trackId = String.valueOf(detail.musicId());
+        doc.rawTitle = detail.title() == null ? "" : detail.title();
         doc.titleTok = title.tokens();
-        doc.artistTok = artist.tokens();
+        // 英文歌手的单词缩写在旧预计算列中可查，补入元数据词元并由主库字段复核。
+        String artistInitials = PinyinUtil.getWordInitials(detail.artist());
+        doc.artistTok = artistInitials.length() >= 2 ? join(artist.tokens(), artistInitials) : artist.tokens();
         doc.albumTok = album.tokens();
         doc.lyricsTok = lyrics.tokens();
         doc.lyricsTrTok = "";

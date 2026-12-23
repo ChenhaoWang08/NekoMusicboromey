@@ -1,6 +1,7 @@
 package com.neko.music.handlers;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.neko.music.service.MusicSearchRanker.MetadataQuery;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -9,7 +10,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -26,6 +29,28 @@ class MusicSearchHandlerTest {
     @Test
     void skipsLyricsWhenMetadataHitIsStrong() {
         assertFalse(MusicSearchHandler.shouldSearchLyricsForQuery("想见你只想见你", 80, true));
+    }
+
+    @Test
+    void exactTitlePreventsLyricsFallbackButUnmatchedLyricsStillSearch() throws Exception {
+        Map<String, Object> row = idRow();
+        row.put("title", "Rage Your Dream");
+        row.put("title_word_initials", "ryd");
+        row.put("artist", "m.o.v.e");
+        Method collect = MusicSearchHandler.class.getDeclaredMethod("collectScoredCandidates",
+                Connection.class, MetadataQuery.class, List.class, List.class);
+        collect.setAccessible(true);
+        var handler = new MusicSearchHandler();
+
+        for (String query : List.of("Rage Your Dream", "RAGE  YOUR DREAM", "RYD", "never gonna give")) {
+            var results = new ArrayList<>();
+            var connection = stubConnection(row, true, new AtomicReference<>(), new AtomicInteger());
+            int strength = (int) collect.invoke(handler, connection, new MetadataQuery(query), null, results);
+            boolean lyricsOnly = query.equals("never gonna give");
+            assertEquals(lyricsOnly ? 0 : 1, results.size(), query);
+            assertEquals(lyricsOnly, MusicSearchHandler.shouldSearchLyricsForQuery(
+                    query, strength, !results.isEmpty()), query);
+        }
     }
 
     @Test

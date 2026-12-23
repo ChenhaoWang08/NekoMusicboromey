@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.neko.music.Main;
 import com.neko.music.service.AdminMusicIngestService;
 import com.neko.music.service.MusicSearchRanker;
+import com.neko.music.service.MusicSearchRanker.MetadataMatch;
+import com.neko.music.service.MusicSearchRanker.MetadataQuery;
 import com.neko.music.service.MusicPlayabilityService;
 import com.neko.music.service.SearchIndexService;
 import com.neko.music.search.SearchSession;
@@ -181,7 +183,8 @@ public class MusicSearchHandler extends ApiServlet {
      * 歌名词条的候选也不会被 created_at 排序窗口挤掉。
      */
     private List<Music> searchMusic(String query) {
-        List<String> terms = MusicSearchRanker.splitTerms(query);
+        MetadataQuery metadata = new MetadataQuery(query);
+        List<String> terms = metadata.terms();
         if (terms.isEmpty()) {
             return new ArrayList<>();
         }
@@ -206,14 +209,13 @@ public class MusicSearchHandler extends ApiServlet {
 
             // SQL已经筛选了候选集，只需在内存中做精细打分排序
             List<ScoredMusic> scoredResults = new ArrayList<>();
-            int topMetadataScore = collectScoredCandidates(conn, terms, null, query, scoredResults);
+            int topMetadataScore = collectScoredCandidates(conn, metadata, null, scoredResults);
 
             // 站内没有任何元数据命中时，再尝试「歌名 + 歌手」直接连写的拆分（如 晴天周杰伦）
             if (scoredResults.isEmpty()) {
                 List<List<String>> concatenations = MusicSearchRanker.splitConcatenations(query);
                 if (!concatenations.isEmpty()) {
-                    topMetadataScore = collectScoredCandidates(conn, concatenationParts(concatenations),
-                            concatenations, query, scoredResults);
+                    topMetadataScore = collectScoredCandidates(conn, metadata, concatenations, scoredResults);
                 }
             }
 
@@ -223,7 +225,7 @@ public class MusicSearchHandler extends ApiServlet {
             if (allowLyrics || scoredResults.isEmpty()) {
                 // 索引召回 / 回表失败只降级：已经拿到的元数据结果必须照常返回。
                 try {
-                    mergeIndexSearchResults(conn, query, scoredResults, allowLyrics);
+                    mergeIndexSearchResults(conn, metadata, scoredResults, allowLyrics);
                 } catch (Exception e) {
                     logger.warn("索引召回失败，继续使用元数据结果: query='{}', error={}",
                             query, e.toString());
@@ -249,13 +251,14 @@ public class MusicSearchHandler extends ApiServlet {
     /**
      * 取回候选并在内存中打分，结果追加到 {@code collected}。
      *
-     * @param terms          用于 SQL 候选筛选的词条
-     * @param concatenations 非空时按「歌名 + 歌手」连写拆分打分，否则按 {@code terms} 分角色打分
+     * @param metadata       原始查询与用于 SQL 筛选的词条
+     * @param concatenations 非空时按「歌名 + 歌手」连写拆分打分，否则先检查完整标题
      * @return 本批候选里「完整查询串」的最高元数据分（用于决定是否还要搜歌词）
      */
     private int collectScoredCandidates(
-            Connection conn, List<String> terms, List<List<String>> concatenations, String rawQuery,
+            Connection conn, MetadataQuery metadata, List<List<String>> concatenations,
             List<ScoredMusic> collected) throws SQLException {
+        List<String> terms = concatenations == null ? metadata.terms() : concatenationParts(concatenations);
         int topMetadataScore = 0;
         Set<Integer> seenIds = new HashSet<>();
 
@@ -288,14 +291,14 @@ public class MusicSearchHandler extends ApiServlet {
                     applyPinyinColumns(music, rs);
 
                     MusicSearchRanker.MusicFields fields = toRankerFields(music);
-                    int score = concatenations == null
-                            ? MusicSearchRanker.scoreConfident(fields, terms)
-                            : MusicSearchRanker.concatenatedConfidentScore(fields, concatenations);
-                    if (score > 0) {
-                        collected.add(new ScoredMusic(music, score));
-                        // 歌词兜底只看用户输入的完整串，与拆分出的词条无关
-                        topMetadataScore = Math.max(topMetadataScore,
-                                MusicSearchRanker.wholeQueryStrength(fields, rawQuery));
+                    MetadataMatch match = concatenations == null
+                            ? metadata.match(fields)
+                            : new MetadataMatch(MusicSearchRanker.concatenatedConfidentScore(fields, concatenations), false);
+                    if (match.score() > 0) {
+                        collected.add(new ScoredMusic(music, match.score()));
+                        int strength = match.exactTitle() ? STRONG_METADATA_SCORE
+                                : MusicSearchRanker.wholeQueryStrength(fields, metadata.raw());
+                        topMetadataScore = Math.max(topMetadataScore, strength);
                     }
                 }
             }
@@ -374,8 +377,9 @@ public class MusicSearchHandler extends ApiServlet {
      * @return 本次新增的候选数；索引未启用 / 无命中时返回 0
      */
     private int mergeIndexSearchResults(
-            Connection conn, String query, List<ScoredMusic> scoredResults, boolean allowLyrics)
+            Connection conn, MetadataQuery metadata, List<ScoredMusic> scoredResults, boolean allowLyrics)
             throws SQLException {
+        String query = metadata.raw();
         SearchIndexService indexService = Main.getSearchIndexService();
         if (indexService == null || !indexService.enabled()) {
             return 0;
@@ -395,7 +399,6 @@ public class MusicSearchHandler extends ApiServlet {
             existingIds.add(scored.music.getId());
         }
 
-        List<String> terms = MusicSearchRanker.splitTerms(query);
         int lyricsScore = calculateLyricsMatchScore(query);
 
         int added = 0;
@@ -409,13 +412,15 @@ public class MusicSearchHandler extends ApiServlet {
                 if (music == null) {
                     continue;
                 }
-                int metadataScore = terms.isEmpty()
-                        ? 0
-                        : MusicSearchRanker.scoreConfident(toRankerFields(music), terms);
-                if (metadataScore <= 0) {
+                MetadataMatch match = metadata.match(toRankerFields(music));
+                if (match.score() <= 0) {
                     continue;
                 }
-                scoredResults.add(new ScoredMusic(music, metadataScore));
+                if (match.exactTitle()) {
+                    // SQL 未召回的完整标题也应阻止歌词兜底，仍要收完其余同名曲目。
+                    allowLyrics = false;
+                }
+                scoredResults.add(new ScoredMusic(music, match.score()));
                 existingIds.add(id);
                 added++;
             }

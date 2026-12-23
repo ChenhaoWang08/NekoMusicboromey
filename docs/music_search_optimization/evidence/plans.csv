@@ -1,0 +1,28 @@
+n,file,sql,step
+3000,music.sqlite,"SELECT id,title,artist FROM music WHERE lower(title) LIKE '%rage%' OR artist LIKE '%rage%' ORDER BY created_at DESC LIMIT 300",SCAN music USING INDEX idx_created_at
+3000,music.sqlite,"SELECT id,title,artist FROM music WHERE id IN (2,3,4)",SEARCH music USING INTEGER PRIMARY KEY (rowid=?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE raw='Rage Your Dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_raw (raw=?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm='rage your dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm=?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm>='rage' AND norm<'ragf' ORDER BY norm,music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm>? AND norm<?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE initials='ryd' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_initials (initials=?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SEARCH title_lookup USING INTEGER PRIMARY KEY (rowid=?)
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",LIST SUBQUERY 1
+3000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SCAN title_postings VIRTUAL TABLE INDEX 0:M1
+100000,music.sqlite,"SELECT id,title,artist FROM music WHERE lower(title) LIKE '%rage%' OR artist LIKE '%rage%' ORDER BY created_at DESC LIMIT 300",SCAN music USING INDEX idx_created_at
+100000,music.sqlite,"SELECT id,title,artist FROM music WHERE id IN (2,3,4)",SEARCH music USING INTEGER PRIMARY KEY (rowid=?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE raw='Rage Your Dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_raw (raw=?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm='rage your dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm=?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm>='rage' AND norm<'ragf' ORDER BY norm,music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm>? AND norm<?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE initials='ryd' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_initials (initials=?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SEARCH title_lookup USING INTEGER PRIMARY KEY (rowid=?)
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",LIST SUBQUERY 1
+100000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SCAN title_postings VIRTUAL TABLE INDEX 0:M1
+1000000,music.sqlite,"SELECT id,title,artist FROM music WHERE lower(title) LIKE '%rage%' OR artist LIKE '%rage%' ORDER BY created_at DESC LIMIT 300",SCAN music USING INDEX idx_created_at
+1000000,music.sqlite,"SELECT id,title,artist FROM music WHERE id IN (2,3,4)",SEARCH music USING INTEGER PRIMARY KEY (rowid=?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE raw='Rage Your Dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_raw (raw=?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm='rage your dream' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm=?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE norm>='rage' AND norm<'ragf' ORDER BY norm,music_id LIMIT 64",SEARCH title_lookup USING INDEX title_norm (norm>? AND norm<?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE initials='ryd' ORDER BY music_id LIMIT 64",SEARCH title_lookup USING INDEX title_initials (initials=?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SEARCH title_lookup USING INTEGER PRIMARY KEY (rowid=?)
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",LIST SUBQUERY 1
+1000000,fulltext.sqlite,"SELECT music_id,raw,norm,spelling,initials FROM title_lookup WHERE doc IN (SELECT rowid FROM title_postings WHERE title_postings MATCH 'u72u61u67' LIMIT 64) LIMIT 64",SCAN title_postings VIRTUAL TABLE INDEX 0:M1

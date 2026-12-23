@@ -1,0 +1,14 @@
+baseline=b69b37db53b9918242aeed0189d96b0c0b989829
+checkout_head=b69b37db53b9918242aeed0189d96b0c0b989829
+Darwin 25.5.0 arm64
+ProductName:		macOS
+ProductVersion:		26.5.2
+BuildVersion:		25F84
+hw.memsize: 25769803776
+hw.ncpu: 15
+machdep.cpu.brand_string: Apple M5 Pro
+openjdk version "27.0.1.1" 2026-11-17
+OpenJDK Runtime Environment (build 27.0.1.1+4-22)
+OpenJDK 64-Bit Server VM (build 27.0.1.1+4-22, mixed mode, sharing)
+javac 27.0.1.1
+Python 3.14.7

@@ -1,0 +1,652 @@
+{
+  "mode": "sweep",
+  "debounce": 180,
+  "delay": 20,
+  "environment": {
+    "chrome": "159.0.8154.113",
+    "node": "v26.0.0",
+    "os": "Darwin",
+    "release": "25.5.0",
+    "cpu": "Apple M5 Pro"
+  },
+  "metrics": {
+    "n": 20,
+    "coldMs": 211.5,
+    "p50": 212.1,
+    "p95": 212.7,
+    "p99": 227.8
+  },
+  "traffic": [
+    {
+      "seq": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "gap": 35,
+      "gaps": [
+        35,
+        35,
+        35,
+        35,
+        35
+      ],
+      "sent": [
+        "Rage Your Dream"
+      ],
+      "count": 1
+    },
+    {
+      "seq": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "gap": 120,
+      "gaps": [
+        120,
+        120,
+        120,
+        120,
+        120
+      ],
+      "sent": [
+        "Rage Your Dream"
+      ],
+      "count": 1
+    },
+    {
+      "seq": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "gap": 260,
+      "gaps": [
+        260,
+        260,
+        260,
+        260,
+        260
+      ],
+      "sent": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "count": 6
+    },
+    {
+      "seq": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "gap": 450,
+      "gaps": [
+        450,
+        450,
+        450,
+        450,
+        450
+      ],
+      "sent": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "count": 6
+    },
+    {
+      "seq": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "gap": 620,
+      "gaps": [
+        620,
+        620,
+        620,
+        620,
+        620
+      ],
+      "sent": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "count": 6
+    },
+    {
+      "seq": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "gap": 120,
+      "gaps": [
+        120,
+        120
+      ],
+      "sent": [
+        "小苹果"
+      ],
+      "count": 1
+    },
+    {
+      "seq": [
+        "Rage",
+        "Rag",
+        "Ra",
+        "R"
+      ],
+      "gap": 120,
+      "gaps": [
+        120,
+        120,
+        120
+      ],
+      "sent": [
+        "R"
+      ],
+      "count": 1
+    }
+  ],
+  "tests": [
+    {
+      "name": "isolated",
+      "input": "R",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 208.8
+    },
+    {
+      "name": "isolated",
+      "input": "Ra",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.1
+    },
+    {
+      "name": "isolated",
+      "input": "Rag",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.6
+    },
+    {
+      "name": "isolated",
+      "input": "Rage",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.8
+    },
+    {
+      "name": "isolated",
+      "input": "Rage Your",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.3
+    },
+    {
+      "name": "isolated",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.6
+    },
+    {
+      "name": "isolated",
+      "input": "小",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.3
+    },
+    {
+      "name": "isolated",
+      "input": "小苹",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.2
+    },
+    {
+      "name": "isolated",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.4
+    },
+    {
+      "name": "isolated",
+      "input": "Sunflower",
+      "expected": [
+        "Sunflower",
+        1
+      ],
+      "actual": [
+        "Sunflower",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.9
+    },
+    {
+      "name": "isolated",
+      "input": "R",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.1
+    },
+    {
+      "name": "isolated",
+      "input": "Ra",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.7
+    },
+    {
+      "name": "isolated",
+      "input": "Rag",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.8
+    },
+    {
+      "name": "isolated",
+      "input": "Rage",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.2
+    },
+    {
+      "name": "isolated",
+      "input": "Rage Your",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.6
+    },
+    {
+      "name": "isolated",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.9
+    },
+    {
+      "name": "isolated",
+      "input": "小",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 212.3
+    },
+    {
+      "name": "isolated",
+      "input": "小苹",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 227.8
+    },
+    {
+      "name": "isolated",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 208.5
+    },
+    {
+      "name": "isolated",
+      "input": "Sunflower",
+      "expected": [
+        "Sunflower",
+        1
+      ],
+      "actual": [
+        "Sunflower",
+        1
+      ],
+      "status": "PASS",
+      "ms": 211.5
+    },
+    {
+      "name": "target",
+      "input": {
+        "n": 20,
+        "coldMs": 211.5,
+        "p50": 212.1,
+        "p95": 212.7,
+        "p99": 227.8
+      },
+      "expected": "p95<=100",
+      "actual": "miss",
+      "status": "FAIL"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "R",
+          "Ra",
+          "Rag",
+          "Rage",
+          "Rage Your",
+          "Rage Your Dream"
+        ],
+        "gap": 35
+      },
+      "expected": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "R",
+          "Ra",
+          "Rag",
+          "Rage",
+          "Rage Your",
+          "Rage Your Dream"
+        ],
+        "gap": 120
+      },
+      "expected": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "R",
+          "Ra",
+          "Rag",
+          "Rage",
+          "Rage Your",
+          "Rage Your Dream"
+        ],
+        "gap": 260
+      },
+      "expected": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        6
+      ],
+      "status": "FAIL"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "R",
+          "Ra",
+          "Rag",
+          "Rage",
+          "Rage Your",
+          "Rage Your Dream"
+        ],
+        "gap": 450
+      },
+      "expected": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        6
+      ],
+      "status": "FAIL"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "R",
+          "Ra",
+          "Rag",
+          "Rage",
+          "Rage Your",
+          "Rage Your Dream"
+        ],
+        "gap": 620
+      },
+      "expected": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        6
+      ],
+      "actual": [
+        "Rage Your Dream",
+        "Rage Your Dream",
+        6
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "小",
+          "小苹",
+          "小苹果"
+        ],
+        "gap": 120
+      },
+      "expected": [
+        "小苹果",
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        "小苹果",
+        1
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "burst",
+      "input": {
+        "seq": [
+          "Rage",
+          "Rag",
+          "Ra",
+          "R"
+        ],
+        "gap": 120
+      },
+      "expected": [
+        "R",
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "R",
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "runtime",
+      "input": "page errors and blocked external attempts",
+      "expected": [],
+      "actual": [],
+      "status": "PASS"
+    }
+  ]
+}

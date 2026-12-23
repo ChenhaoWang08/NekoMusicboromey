@@ -1,0 +1,165 @@
+{
+  "profile": "ime-repro",
+  "debounce": 500,
+  "delay": 20,
+  "tests": [
+    {
+      "name": "ime-in-progress",
+      "input": "Rage → xiao",
+      "expected": [
+        0,
+        null
+      ],
+      "actual": [
+        0,
+        null
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "ime-confirm",
+      "input": "小苹果",
+      "expected": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "actual": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "keyboard-backspace",
+      "input": "小苹果 → 小苹",
+      "expected": [
+        "小苹",
+        "小苹果"
+      ],
+      "actual": [
+        "小苹",
+        "小苹果"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "outside-before-start",
+      "input": "Rage → outside",
+      "expected": [
+        0,
+        null
+      ],
+      "actual": [
+        0,
+        null
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "ime-enter-release",
+      "input": {
+        "text": "小苹果",
+        "keyCode": 13,
+        "composingOnKeyDown": true,
+        "composingOnKeyUp": false
+      },
+      "expected": {
+        "unchangedRoute": true,
+        "posts": [
+          {
+            "api": "music",
+            "q": "小苹果"
+          }
+        ],
+        "title": "小苹果"
+      },
+      "actual": {
+        "unchangedRoute": false,
+        "posts": [
+          {
+            "api": "music",
+            "q": "小苹果"
+          },
+          {
+            "api": "playlists",
+            "q": "小苹果"
+          },
+          {
+            "api": "artists",
+            "q": "小苹果"
+          }
+        ],
+        "title": null
+      },
+      "status": "FAIL"
+    },
+    {
+      "name": "ime-enter-release",
+      "input": {
+        "text": "小苹",
+        "keyCode": 229,
+        "composingOnKeyDown": false,
+        "composingOnKeyUp": false
+      },
+      "expected": {
+        "unchangedRoute": true,
+        "posts": [
+          {
+            "api": "music",
+            "q": "小苹"
+          }
+        ],
+        "title": "小苹果"
+      },
+      "actual": {
+        "unchangedRoute": false,
+        "posts": [
+          {
+            "api": "music",
+            "q": "小苹"
+          },
+          {
+            "api": "playlists",
+            "q": "小苹"
+          },
+          {
+            "api": "artists",
+            "q": "小苹"
+          }
+        ],
+        "title": null
+      },
+      "status": "FAIL"
+    },
+    {
+      "name": "enter-after-composition",
+      "input": "小苹 → Enter",
+      "expected": [
+        "小苹",
+        [
+          "artists",
+          "music",
+          "playlists"
+        ],
+        null
+      ],
+      "actual": [
+        "小苹",
+        [],
+        null
+      ],
+      "status": "FAIL"
+    },
+    {
+      "name": "runtime",
+      "input": "page errors and blocked external attempts",
+      "expected": [],
+      "actual": [],
+      "status": "PASS"
+    }
+  ]
+}

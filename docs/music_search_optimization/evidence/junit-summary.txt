@@ -1,0 +1,44 @@
+F targeted
+Test run finished after 2216 ms
+[        14 containers found      ]
+[         0 containers skipped    ]
+[        14 containers started    ]
+[         0 containers aborted    ]
+[        14 containers successful ]
+[         0 containers failed     ]
+[        89 tests found           ]
+[         0 tests skipped         ]
+[        89 tests started         ]
+[         0 tests aborted         ]
+[        89 tests successful      ]
+[         0 tests failed          ]
+
+A full
+Test run finished after 113630 ms
+[       133 containers found      ]
+[         0 containers skipped    ]
+[       133 containers started    ]
+[         0 containers aborted    ]
+[       133 containers successful ]
+[         0 containers failed     ]
+[       659 tests found           ]
+[         0 tests skipped         ]
+[       659 tests started         ]
+[        10 tests aborted         ]
+[       610 tests successful      ]
+[        39 tests failed          ]
+
+F full
+Test run finished after 117177 ms
+[       134 containers found      ]
+[         0 containers skipped    ]
+[       134 containers started    ]
+[         0 containers aborted    ]
+[       134 containers successful ]
+[         0 containers failed     ]
+[       670 tests found           ]
+[         0 tests skipped         ]
+[       670 tests started         ]
+[         2 tests aborted         ]
+[       629 tests successful      ]
+[        39 tests failed          ]

@@ -4,6 +4,7 @@ import com.neko.music.util.PinyinUtil;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -153,6 +154,71 @@ class MusicSearchRankerTest {
     }
 
     @Test
+    void exactTitlesWinEvenWhenTheyContainCommonWords() {
+        for (String title : List.of("Rage Your Dream", "Got Your Number", "The Other Side", "Turn All The Lights On")) {
+            var song = fields(title, "歌手", "专辑");
+            assertTrue(queryScore(song, title) > 0, title);
+            assertEquals(queryScore(song, title), queryScore(song, "  " + title.toUpperCase(Locale.ROOT)
+                    .replace(" ", "  \t") + " "), "忽略大小写及连续空白");
+            assertTrue(queryScore(fields(title.replace(" ", "　"), "另一位歌手", ""), title) > 0);
+        }
+    }
+
+    @Test
+    void normalizesSpacesBeforeLookingUpLongTitles() {
+        var query = new MusicSearchRanker.MetadataQuery(" Turn  All　The Lights On  ");
+        assertEquals(List.of("Turn All The Lights On"), query.terms());
+        assertTrue(query.match(fields("Turn All The Lights On", "T-Pain", "")).exactTitle());
+    }
+
+    @Test
+    void exactTitleOutranksCombinedFieldsAndKeepsOtherVersions() {
+        var original = fields("Blue Moon", "A", "");
+        var other = fields("Blue Moon", "B", "");
+        var combined = fields("Blue", "Moon", "");
+        int combinedScore = queryScore(combined, "Blue Moon");
+        assertTrue(combinedScore > 0);
+        assertTrue(queryScore(original, "Blue Moon") > combinedScore);
+        assertEquals(queryScore(original, "Blue Moon"), queryScore(other, "Blue Moon"));
+    }
+
+    @Test
+    void exactTitleExceptionDoesNotRelaxWeakWordsOrMissingTerms() {
+        var song = fields("Rage Your Dream", "m.o.v.e", "");
+        assertEquals(0, queryScore(song, "Your"));
+        assertEquals(0, queryScore(song, "Rage Your"));
+        assertEquals(0, queryScore(song, "Rage Your Dream AnotherArtist"));
+        assertEquals(0, queryScore(song, "Qzxvj4476"));
+        assertTrue(queryScore(fields("Your", "A", ""), "your") > 0);
+        assertTrue(queryScore(song, "Rage Dream") > 0);
+        assertEquals(0, queryScore(fields("  ", "A", ""), "  "));
+    }
+
+    @Test
+    void preservesPinyinInitialsAndArtistScoring() {
+        var chinese = fields("晴天", "周杰伦", "叶惠美");
+        var english = fields("Rage Your Dream", "m.o.v.e", "");
+        for (String query : List.of("qingtian", "qt", "zhoujielun", "zjl", "晴天 周杰伦", "周杰伦 晴天")) {
+            assertUnchangedMatch(chinese, query);
+        }
+        for (String query : List.of("RYD", "ryd", "move")) {
+            assertUnchangedMatch(english, query);
+        }
+        assertUnchangedMatch(fields("Got Your Number", "Serena Ryder", ""), "GYN");
+        assertEquals(0, queryScore(chinese, "晴天 张杰"));
+    }
+
+    private static void assertUnchangedMatch(MusicSearchRanker.MusicFields song, String query) {
+        int score = queryScore(song, query);
+        assertTrue(score > 0, query);
+        assertEquals(MusicSearchRanker.scoreConfident(song, MusicSearchRanker.splitTerms(query)), score, query);
+    }
+
+    private static int queryScore(MusicSearchRanker.MusicFields song, String query) {
+        return new MusicSearchRanker.MetadataQuery(query).match(song).score();
+    }
+
+    @Test
     void wholeQueryStrengthOnlyCountsUnsplittedQuery() {
         assertTrue(MusicSearchRanker.wholeQueryStrength(fields("晴天", "周杰伦", "叶惠美"), "晴天") >= 80);
         assertEquals(0, MusicSearchRanker.wholeQueryStrength(fields("晴天", "周杰伦", "叶惠美"), "晴天 周杰伦"));
@@ -204,8 +270,8 @@ class MusicSearchRankerTest {
     private static MusicSearchRanker.MusicFields fields(String title, String artist, String album) {
         return new MusicSearchRanker.MusicFields(
                 title, artist, album,
-                PinyinUtil.getPinyin(title), PinyinUtil.getPinyinInitials(title), PinyinUtil.getPinyinInitials(title),
-                PinyinUtil.getPinyin(artist), PinyinUtil.getPinyinInitials(artist), PinyinUtil.getPinyinInitials(artist),
+                PinyinUtil.getPinyin(title), PinyinUtil.getPinyinInitials(title), PinyinUtil.getWordInitials(title),
+                PinyinUtil.getPinyin(artist), PinyinUtil.getPinyinInitials(artist), PinyinUtil.getWordInitials(artist),
                 PinyinUtil.getPinyin(album));
     }
 }

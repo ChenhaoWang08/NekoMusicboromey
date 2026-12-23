@@ -153,9 +153,53 @@ public final class MusicSearchRanker {
         return bestRoleAssignment(titleScores, artistScores, albumScores);
     }
 
+    /** 排序分与精确标题标记分开，避免把分层排序分当作歌词兜底阈值。 */
+    public record MetadataMatch(int score, boolean exactTitle) {
+    }
+
+    /** 每次搜索只处理一次原始输入。SQL 与本地索引召回的候选必须走同一判定。 */
+    public static final class MetadataQuery {
+        private static final Pattern WHITESPACE = Pattern.compile("(?U)\\s+");
+        // 高于任何单词分配到歌名、歌手和专辑后叠加的分数。
+        private static final MetadataMatch EXACT_TITLE =
+                new MetadataMatch(2 * TITLE_WEIGHTS.exact() * TITLE_ROLE_MULTIPLIER, true);
+
+        private final String raw;
+        private final String normalizedTitle;
+        private final List<String> terms;
+
+        public MetadataQuery(String query) {
+            raw = query;
+            String collapsed = collapseWhitespace(query);
+            normalizedTitle = collapsed.toLowerCase(Locale.ROOT);
+            terms = splitTerms(collapsed);
+        }
+
+        public String raw() {
+            return raw;
+        }
+
+        public List<String> terms() {
+            return terms;
+        }
+
+        public MetadataMatch match(MusicFields fields) {
+            // 完整标题相等时，不能因为拆词后的 your、the 等常用词而淘汰整首歌。
+            if (!normalizedTitle.isEmpty() && fields != null
+                    && normalizedTitle.equals(collapseWhitespace(fields.title()).toLowerCase(Locale.ROOT))) {
+                return EXACT_TITLE;
+            }
+            return new MetadataMatch(scoreConfident(fields, terms), false);
+        }
+
+        private static String collapseWhitespace(String text) {
+            return text == null ? "" : WHITESPACE.matcher(text).replaceAll(" ").trim();
+        }
+    }
+
     /**
      * 严格相关性评分：每个查询词条都必须至少命中一个字段，且子串 / 拼音包含必须达到
-     * 最低长度与覆盖率。只有该评分大于 0 的候选才允许进入正式结果。
+     * 最低长度与覆盖率。完整标题未命中时，只有该评分大于 0 的候选才允许进入正式结果。
      */
     public static int scoreConfident(MusicFields fields, List<String> terms) {
         if (fields == null || terms == null || terms.isEmpty()) {

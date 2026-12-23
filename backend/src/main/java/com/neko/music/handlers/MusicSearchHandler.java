@@ -49,6 +49,16 @@ public class MusicSearchHandler extends ApiServlet {
     private static final String MUSIC_SEARCH_COLUMNS = MUSIC_BASE_COLUMNS + ", " +
             "title_pinyin, title_pinyin_initials, title_word_initials, " +
             "artist_pinyin, artist_pinyin_initials, artist_word_initials, album_pinyin ";
+    // 按完整时间召回，先排除 15:20、5:200 等数字重叠，再限制候选数。
+    private static final String CLOCK_TITLE_SQL = "SELECT " + MUSIC_SEARCH_COLUMNS + """
+            FROM music
+            WHERE (LOWER(title) LIKE ? OR LOWER(title) LIKE ?) AND LOWER(title) REGEXP ?
+            ORDER BY CASE
+                WHEN REPLACE(LOWER(TRIM(title)), '：', ':') = ? THEN 0
+                WHEN REPLACE(LOWER(TRIM(title)), '：', ':') LIKE ? THEN 1
+                ELSE 2 END, created_at DESC, id DESC
+            LIMIT ?
+            """;
     private static final String TERM_TEXT_CONDITION = "(title LIKE ? OR artist LIKE ? OR album LIKE ?)";
     private static final String TERM_PINYIN_CONDITION =
             "(title_pinyin LIKE ? OR title_pinyin_initials LIKE ? OR title_word_initials LIKE ? "
@@ -262,22 +272,18 @@ public class MusicSearchHandler extends ApiServlet {
         int topMetadataScore = 0;
         Set<Integer> seenIds = new HashSet<>();
 
-        try (PreparedStatement stmt = conn.prepareStatement(buildCandidateSql(terms))) {
-            int paramIndex = 1;
-            for (String term : terms) {
-                for (String variant : searchVariants(term)) {
-                    String likeVariant = "%" + variant + "%";
-                    for (int i = 0; i < 3; i++) {
-                        stmt.setString(paramIndex++, likeVariant);
-                    }
-                }
-                String likeTerm = "%" + term.toLowerCase(Locale.ROOT) + "%";
-                if (needsPinyinConditions(term)) {
-                    for (int i = 0; i < TERM_PINYIN_PARAM_COUNT; i++) {
-                        stmt.setString(paramIndex++, likeTerm);
-                    }
-                }
-                stmt.setInt(paramIndex++, TERM_FETCH_LIMIT);
+        boolean clock = metadata.clockPattern() != null;
+        try (PreparedStatement stmt = conn.prepareStatement(clock ? CLOCK_TITLE_SQL : buildCandidateSql(terms))) {
+            if (clock) {
+                String term = terms.getFirst();
+                stmt.setString(1, "%" + term + "%");
+                stmt.setString(2, "%" + term.replace(':', '：') + "%");
+                stmt.setString(3, metadata.clockPattern().pattern());
+                stmt.setString(4, term);
+                stmt.setString(5, term + "%");
+                stmt.setInt(6, TERM_FETCH_LIMIT);
+            } else {
+                bindCandidateTerms(stmt, terms);
             }
 
             try (ResultSet rs = stmt.executeQuery()) {
@@ -304,6 +310,25 @@ public class MusicSearchHandler extends ApiServlet {
             }
         }
         return topMetadataScore;
+    }
+
+    private static void bindCandidateTerms(PreparedStatement stmt, List<String> terms) throws SQLException {
+        int paramIndex = 1;
+        for (String term : terms) {
+            for (String variant : searchVariants(term)) {
+                String likeVariant = "%" + variant + "%";
+                for (int i = 0; i < 3; i++) {
+                    stmt.setString(paramIndex++, likeVariant);
+                }
+            }
+            String likeTerm = "%" + term.toLowerCase(Locale.ROOT) + "%";
+            if (needsPinyinConditions(term)) {
+                for (int i = 0; i < TERM_PINYIN_PARAM_COUNT; i++) {
+                    stmt.setString(paramIndex++, likeTerm);
+                }
+            }
+            stmt.setInt(paramIndex++, TERM_FETCH_LIMIT);
+        }
     }
 
     /** 连写拆分涉及的全部片段（用于 SQL 候选筛选，去重保序）。 */

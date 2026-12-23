@@ -3,12 +3,15 @@ package com.neko.music.handlers;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.neko.music.service.MusicSearchRanker.MetadataQuery;
 import org.junit.jupiter.api.Test;
+import org.sqlite.Function;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,6 +21,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,6 +54,49 @@ class MusicSearchHandlerTest {
             assertEquals(lyricsOnly ? 0 : 1, results.size(), query);
             assertEquals(lyricsOnly, MusicSearchHandler.shouldSearchLyricsForQuery(
                     query, strength, !results.isEmpty()), query);
+        }
+    }
+
+    @Test
+    void clockTitlesSurviveTheCandidateLimitWithoutChangingNumericIdLookup() throws Exception {
+        assertEquals(Optional.of(520), MusicSearchHandler.parseMusicId("520"));
+        try (Connection conn = DriverManager.getConnection("jdbc:sqlite::memory:");
+             var stmt = conn.createStatement()) {
+            // SQLite 不内置 REGEXP，注册相同的数字边界判断，实际执行候选 SQL 与绑定。
+            Function.create(conn, "regexp", new Function() {
+                @Override
+                protected void xFunc() throws SQLException {
+                    result(Pattern.compile(value_text(0)).matcher(value_text(1)).find() ? 1 : 0);
+                }
+            });
+            stmt.execute("""
+                    CREATE TABLE music (id INTEGER PRIMARY KEY, title TEXT, artist TEXT, album TEXT,
+                        duration INTEGER, upload_user_id INTEGER, created_at TIMESTAMP, max_quality TEXT,
+                        title_pinyin TEXT, title_pinyin_initials TEXT, title_word_initials TEXT,
+                        artist_pinyin TEXT, artist_pinyin_initials TEXT, artist_word_initials TEXT, album_pinyin TEXT)
+                    """);
+            stmt.execute("CREATE TABLE music_playability (music_id INTEGER, playable BOOLEAN)");
+            stmt.execute("""
+                    INSERT INTO music (id, title, created_at) VALUES
+                        (1, '5:20AM', 1), (2, '我在5：20睡觉13:14准时起', 2)
+                    """);
+            // 两种数字误匹配都比目标更新且超过每词 150 条的候选窗口。
+            stmt.execute("""
+                    WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < 320)
+                    INSERT INTO music (title, created_at)
+                    SELECT CASE WHEN i % 2 = 0 THEN '15:20' ELSE '5:200' END, i + 10 FROM seq
+                    """);
+            Method collect = MusicSearchHandler.class.getDeclaredMethod("collectScoredCandidates",
+                    Connection.class, MetadataQuery.class, List.class, List.class);
+            collect.setAccessible(true);
+            var handler = new MusicSearchHandler();
+            for (String text : List.of("5:20", "5：20")) {
+                assertTrue(MusicSearchHandler.parseMusicId(text).isEmpty());
+                List<Object> rows = new ArrayList<>();
+                int strength = (int) collect.invoke(handler, conn, new MetadataQuery(text), null, rows);
+                assertEquals(2, rows.size(), text);
+                assertFalse(MusicSearchHandler.shouldSearchLyricsForQuery(text, strength, true));
+            }
         }
     }
 

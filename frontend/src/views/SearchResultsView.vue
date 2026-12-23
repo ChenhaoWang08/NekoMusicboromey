@@ -12,7 +12,7 @@
  *  - 收藏：GET/POST/DELETE /api/user/favorites（Authorization: 裸 userToken）
  *  - 播放：经 usePlaybackBridge 起播；点单曲以搜索结果整份列表为播放队列
  */
-import { ref, watch, onMounted, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
@@ -20,6 +20,7 @@ import NIcon from '@/icons/NIcon.vue'
 import QualityBadge from '@/components/QualityBadge.vue'
 import { NButton, NCard, NSkeleton } from '@/ui'
 import { PageShell, AmbientBackdrop } from '@/layouts'
+import { useSearchResults } from '@/composables/useSearchResults'
 import { useToast } from '@/composables/useToast'
 import { playTrack, playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
 import NowPlayingTag from '@/components/NowPlayingTag.vue'
@@ -30,13 +31,8 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 
-const searchQuery = ref('')
-const searchLoading = ref(false)
-const musicResults = ref([])
-const playlistResults = ref([])
-const artistPayload = ref({ name: '', musicCount: 0, musicList: [] })
+const getToken = () => localStorage.getItem('userToken')
 const favoriteMusicIds = ref(new Set())
-const tab = ref('tracks')
 
 /**
  * 查询词来源：?q= 查询串。
@@ -44,121 +40,25 @@ const tab = ref('tracks')
  *    Jetty 视为「歧义路径分隔符」直接返回 400，请求根本到不了前端。
  *  - vue-router 已对参数解码，这里不能再 decodeURIComponent（查询词含 % 会抛错）。
  */
-const routeQuery = computed(() => {
+const searchQuery = computed(() => {
   const raw = route.query.q
   const value = Array.isArray(raw) ? raw[0] : raw
   return typeof value === 'string' ? value.trim() : ''
 })
 
-searchQuery.value = routeQuery.value
+const {
+  musicResults, playlistResults, artistPayload, status, tab, selectedTab,
+  hasAnyResults, searchLoading, searchFailed,
+} = useSearchResults(searchQuery, getToken)
 
-const hasAnyResults = computed(
-  () =>
-    musicResults.value.length > 0 ||
-    playlistResults.value.length > 0 ||
-    !!(artistPayload.value.name && String(artistPayload.value.name).trim())
-)
-
-const artistTracks = computed(() => {
-  const raw = artistPayload.value.musicList
-  return Array.isArray(raw) ? raw : []
-})
-
-const artistTrackCount = computed(() => {
-  const n = artistPayload.value.musicCount
-  if (typeof n === 'number' && n >= 0) return n
-  return artistTracks.value.length
-})
+const artistTracks = computed(() => artistPayload.value.musicList)
+const artistTrackCount = computed(() => artistPayload.value.musicCount)
 
 const tabs = computed(() => [
   { key: 'tracks', label: t('search.tabTracks'), icon: 'music', count: musicResults.value.length },
   { key: 'playlists', label: t('search.tabPlaylists'), icon: 'list-music', count: playlistResults.value.length },
   { key: 'artist', label: t('search.tabArtist'), icon: 'mic-2', count: artistPayload.value.name ? artistTrackCount.value : 0 },
 ])
-
-/** 有结果但当前标签为空时的引导：切到有内容的标签 */
-watch(
-  () => [searchLoading.value, hasAnyResults.value, tabs.value.map((item) => item.count).join(',')],
-  () => {
-    if (searchLoading.value || !hasAnyResults.value) return
-    const current = tabs.value.find((t) => t.key === tab.value)
-    if (current && current.count === 0) {
-      const firstNonEmpty = tabs.value.find((t) => t.count > 0)
-      if (firstNonEmpty) tab.value = firstNonEmpty.key
-    }
-  },
-  { immediate: true }
-)
-
-const jsonHeaders = { 'Content-Type': 'application/json' }
-const authHeaders = () => {
-  const token = localStorage.getItem('userToken')
-  return token ? { Authorization: token } : {}
-}
-
-async function fetchMusicResults(query) {
-  const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/search`, {
-    method: 'POST',
-    headers: { ...jsonHeaders, ...authHeaders() },
-    body: JSON.stringify({ query }),
-  })
-  const data = await response.json()
-  if (response.ok && data.success && Array.isArray(data.results)) return data.results
-  if (response.ok && Array.isArray(data.results)) return data.results
-  return []
-}
-
-async function fetchPlaylistResults(query) {
-  const response = await fetch(`${API_CONFIG.BASE_URL}/api/playlists/search`, {
-    method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify({ query }),
-  })
-  const data = await response.json()
-  if (response.ok && data.success && Array.isArray(data.results)) return data.results
-  return []
-}
-
-async function fetchArtistPayload(query) {
-  const response = await fetch(`${API_CONFIG.BASE_URL}/api/artists/search`, {
-    method: 'POST',
-    headers: { ...jsonHeaders, ...authHeaders() },
-    body: JSON.stringify({ query }),
-  })
-  const data = await response.json()
-  if (!response.ok || !data.success || !data.artist) {
-    return { name: '', musicCount: 0, musicList: [] }
-  }
-  const a = data.artist
-  const name = typeof a.name === 'string' ? a.name.trim() : ''
-  const musicList = Array.isArray(a.musicList) ? a.musicList : []
-  const musicCount = typeof a.musicCount === 'number' ? a.musicCount : musicList.length
-  return { name, musicCount, musicList }
-}
-
-async function runSearch(query) {
-  const q = (query || '').trim()
-  if (!q) return
-  searchLoading.value = true
-  try {
-    const [tracks, playlists, artist] = await Promise.all([
-      fetchMusicResults(q),
-      fetchPlaylistResults(q),
-      fetchArtistPayload(q),
-    ])
-    musicResults.value = tracks
-    playlistResults.value = playlists
-    artistPayload.value = artist
-  } catch (e) {
-    console.error('搜索失败:', e)
-    toast.error(t('search.failed'))
-    musicResults.value = []
-    playlistResults.value = []
-    artistPayload.value = { name: '', musicCount: 0, musicList: [] }
-  } finally {
-    searchLoading.value = false
-  }
-}
 
 const goPlaylist = (pl) => router.push(`/playlist/${pl.id}`)
 
@@ -262,7 +162,6 @@ async function downloadMusic(result) {
   }
 }
 
-const getToken = () => localStorage.getItem('userToken')
 const isLoggedIn = () => !!getToken()
 const isFavorite = (musicId) => favoriteMusicIds.value.has(musicId)
 
@@ -331,25 +230,7 @@ function handleImageError(event) {
   event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
 }
 
-watch(routeQuery, (query) => {
-  if (query) {
-    searchQuery.value = query
-    runSearch(query)
-  } else {
-    searchQuery.value = ''
-    searchLoading.value = false
-    musicResults.value = []
-    playlistResults.value = []
-    artistPayload.value = { name: '', musicCount: 0, musicList: [] }
-  }
-})
-
-onMounted(async () => {
-  if (searchQuery.value && searchQuery.value !== 'undefined') {
-    await runSearch(searchQuery.value)
-  }
-  await fetchFavorites()
-})
+onMounted(fetchFavorites)
 </script>
 
 <template>
@@ -408,6 +289,10 @@ onMounted(async () => {
       <p class="empty__text">{{ $t('search.emptyText') }}</p>
     </NCard>
 
+    <NCard v-else-if="searchFailed" pad="lg" class="empty">
+      <h2 class="empty__title">{{ $t('search.failed') }}</h2>
+    </NCard>
+
     <!-- 无结果 -->
     <NCard v-else-if="!hasAnyResults" pad="lg" class="empty">
       <span class="empty__icon"><NIcon name="search-x" :size="28" /></span>
@@ -430,7 +315,7 @@ onMounted(async () => {
           class="tabs__btn"
           :class="{ 'tabs__btn--active': tab === t.key }"
           :aria-selected="tab === t.key"
-          @click="tab = t.key"
+          @click="selectedTab = t.key"
         >
           <NIcon :name="t.icon" :size="16" />
           <span>{{ t.label }}</span>
@@ -438,8 +323,11 @@ onMounted(async () => {
         </button>
       </div>
 
+      <p v-if="status[tab] === 'loading'" class="list__empty" role="status">{{ $t('common.loading') }}</p>
+      <p v-else-if="status[tab] === 'error'" class="list__empty">{{ $t('search.failed') }}</p>
+
       <!-- 单曲 -->
-      <div v-if="tab === 'tracks'" class="list">
+      <div v-else-if="tab === 'tracks'" class="list">
         <p v-if="!musicResults.length" class="list__empty">{{ $t('search.noTracks') }}</p>
         <article
           v-for="result in musicResults"

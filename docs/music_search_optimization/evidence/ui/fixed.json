@@ -1,0 +1,810 @@
+{
+  "profile": "fixed",
+  "overrides": 0,
+  "delay": 20,
+  "measurements": {
+    "paste": {
+      "n": 20,
+      "p50": 527.4,
+      "p95": 528.5,
+      "p99": 528.7
+    },
+    "typing": {
+      "n": 20,
+      "p50": 527.7,
+      "p95": 535.7,
+      "p99": 535.8
+    }
+  },
+  "tests": [
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 523.4
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.3
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.2
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.7
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.1
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.4
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.5
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 528
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.4
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.1
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.8
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.9
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.4
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 528.5
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 528.7
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.8
+    },
+    {
+      "name": "paste",
+      "input": "Rage Your Dream",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.2
+    },
+    {
+      "name": "paste",
+      "input": "小苹果",
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 528.5
+    },
+    {
+      "name": "target-paste",
+      "input": {
+        "n": 20,
+        "p50": 527.4,
+        "p95": 528.5,
+        "p99": 528.7
+      },
+      "expected": "p95<=100",
+      "actual": "miss",
+      "status": "FAIL"
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.5
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.2
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.9
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.7
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 534.4
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.7
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.6
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.4
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.1
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.4
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 534.9
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.4
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 534.8
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 527.2
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.7
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.3
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.8
+    },
+    {
+      "name": "typing",
+      "input": [
+        "R",
+        "Ra",
+        "Rag",
+        "Rage",
+        "Rage Your",
+        "Rage Your Dream"
+      ],
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 526.9
+    },
+    {
+      "name": "typing",
+      "input": [
+        "小",
+        "小苹",
+        "小苹果"
+      ],
+      "expected": [
+        "小苹果",
+        1
+      ],
+      "actual": [
+        "小苹果",
+        1
+      ],
+      "status": "PASS",
+      "ms": 535.5
+    },
+    {
+      "name": "target-typing",
+      "input": {
+        "n": 20,
+        "p50": 527.7,
+        "p95": 535.7,
+        "p99": 535.8
+      },
+      "expected": "p95<=100",
+      "actual": "miss",
+      "status": "FAIL"
+    },
+    {
+      "name": "multi-character-first",
+      "input": "Rage",
+      "expected": [
+        "Rage Your Dream",
+        1
+      ],
+      "actual": [
+        "Rage Your Dream",
+        1
+      ],
+      "status": "PASS",
+      "ms": 528.1
+    },
+    {
+      "name": "paste-then-edit",
+      "input": "Rage → +120ms → Rage Your → +120ms → Rage Your Dream",
+      "expected": [
+        [
+          "Rage Your Dream"
+        ],
+        "Rage Your Dream"
+      ],
+      "actual": [
+        [
+          "Rage Your Dream"
+        ],
+        "Rage Your Dream"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "paste-then-backspace",
+      "input": "小苹果 → +120ms → 小苹",
+      "expected": [
+        [
+          "小苹"
+        ],
+        "小苹果"
+      ],
+      "actual": [
+        [
+          "小苹"
+        ],
+        "小苹果"
+      ],
+      "status": "PASS",
+      "ms": 537.5
+    },
+    {
+      "name": "ime-sequence",
+      "input": "xiao → 小苹果",
+      "expected": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "actual": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "status": "PASS",
+      "ms": 524.4
+    },
+    {
+      "name": "paste-then-enter",
+      "input": "Rage Your Dream → +120ms → Enter",
+      "expected": [
+        [
+          "artists",
+          "music",
+          "playlists"
+        ],
+        "Rage Your Dream"
+      ],
+      "actual": [
+        [
+          "artists",
+          "music",
+          "playlists"
+        ],
+        "Rage Your Dream"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "runtime",
+      "input": "page errors and blocked external attempts",
+      "expected": [],
+      "actual": [],
+      "status": "PASS"
+    }
+  ]
+}

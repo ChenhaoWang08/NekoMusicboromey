@@ -121,6 +121,21 @@ public final class SearchSession implements AutoCloseable {
 
     /** 执行一次查询；路径变化时自动切换会话。 */
     public static SearchResult run(String path, SearchRequest request) {
+        return withSession(path, (session, pool) -> session.execute(request, pool, 0));
+    }
+
+    public static SearchResult supplement(String path, SearchRequest request, long deadline) {
+        return withSession(path, (session, pool) -> {
+            if (System.nanoTime() - deadline >= 0) return new SearchResult();
+            return session.store.timed(deadline, () -> session.execute(request, pool, deadline));
+        });
+    }
+
+    public static List<TitleIndex.Hit> titles(String path, String query) {
+        return withSession(path, (session, pool) -> session.store.titles(query));
+    }
+
+    private static <T> T withSession(String path, java.util.function.BiFunction<SearchSession, SessionPool, T> action) {
         String full = Paths.get(path).toAbsolutePath().toString();
         LIFECYCLE.readLock().lock();
         if (cached == null || !cached.path.equals(full)) {
@@ -141,7 +156,7 @@ public final class SearchSession implements AutoCloseable {
             SessionPool pool = cached;
             SearchSession session = pool.borrow();
             try {
-                return session.execute(request, pool);
+                return action.apply(session, pool);
             } finally {
                 pool.release(session);
             }
@@ -172,7 +187,9 @@ public final class SearchSession implements AutoCloseable {
 
         private SearchSession borrow() {
             try {
-                slots.acquire();
+                if (!slots.tryAcquire(250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    throw new IllegalStateException("等待搜索连接超时");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("等待搜索连接被中断", e);
@@ -311,7 +328,7 @@ public final class SearchSession implements AutoCloseable {
         cacheMisses.set(0);
     }
 
-    private SearchResult execute(SearchRequest request, SessionPool pool) {
+    private SearchResult execute(SearchRequest request, SessionPool pool, long deadline) {
         // 其它连接（增量写入 / 删除）提交后 data_version 会变化：自动清空结果缓存与模糊词表，
         // 调用方即使忘记手动 invalidate，也不会搜到已删除的曲目。
         long version = store.dataVersion();
@@ -320,7 +337,7 @@ public final class SearchSession implements AutoCloseable {
             pool.invalidate();
         }
 
-        String key = buildCacheKey(request);
+        String key = (deadline == 0 ? "original/" : "supplement/") + buildCacheKey(request);
         long started;
         synchronized (pool) {
             SearchResult hit = pool.cache.get(key);
@@ -332,7 +349,9 @@ public final class SearchSession implements AutoCloseable {
         }
 
         cacheMisses.incrementAndGet();
-        SearchResult result = executeUncached(request, pool);
+        SearchResult result = executeUncached(request, pool, deadline != 0);
+        // 被截止时间打断的局部结果不能污染后续查询。
+        if (deadline != 0 && System.nanoTime() - deadline >= 0) return result;
         if (result.items().size() > MAX_CACHED_ITEMS) {
             return result;
         }
@@ -358,7 +377,7 @@ public final class SearchSession implements AutoCloseable {
                 Integer.toString(analyzerVersion));
     }
 
-    private SearchResult executeUncached(SearchRequest request, SessionPool pool) {
+    private SearchResult executeUncached(SearchRequest request, SessionPool pool, boolean bounded) {
         SearchResult result = new SearchResult();
         Analyzer.QueryTokens tokens = Analyzer.analyzeQuery(request.query());
         Set<String> seen = new HashSet<>();
@@ -416,7 +435,7 @@ public final class SearchSession implements AutoCloseable {
             result.passes().fuzzy = 1;
             merge(result, seen,
                     SearchQuery.compileFuzzy(tokens, request.scope(),
-                            pool.vocabulary(this), SearchQuery.DEFAULT_MAX_FUZZY_VARIANTS),
+                            bounded ? null : pool.vocabulary(this), SearchQuery.DEFAULT_MAX_FUZZY_VARIANTS),
                     null, request);
         }
         if (result.items().size() >= request.minExact()) {

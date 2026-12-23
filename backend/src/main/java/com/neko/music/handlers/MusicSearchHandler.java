@@ -9,6 +9,8 @@ import com.neko.music.service.MusicSearchRanker.MetadataQuery;
 import com.neko.music.service.MusicPlayabilityService;
 import com.neko.music.service.SearchIndexService;
 import com.neko.music.search.SearchSession;
+import com.neko.music.search.SearchScope;
+import com.neko.music.search.TitleIndex;
 import com.neko.music.util.ChineseConverter;
 import com.neko.music.util.MusicAssetLocator;
 import com.neko.music.util.PermissionHelper;
@@ -193,6 +195,8 @@ public class MusicSearchHandler extends ApiServlet {
      * 歌名词条的候选也不会被 created_at 排序窗口挤掉。
      */
     private List<Music> searchMusic(String query) {
+        if (query == null || query.length() > 2 * TitleIndex.MAX_QUERY
+                || query.codePointCount(0, query.length()) > TitleIndex.MAX_QUERY) return List.of();
         MetadataQuery metadata = new MetadataQuery(query);
         List<String> terms = metadata.terms();
         if (terms.isEmpty()) {
@@ -201,7 +205,13 @@ public class MusicSearchHandler extends ApiServlet {
 
         List<Music> results = new ArrayList<>();
 
+        SearchIndexService index = Main.getSearchIndexService();
+        // 先取待处理快照，再查索引。等待本地读会话时不占用主库连接。
+        List<Integer> pending = index == null ? List.of() : index.pendingIds();
+        List<TitleIndex.Hit> titles = index == null ? null : index.searchTitles(query);
         try (Connection conn = Main.getDatabaseManager().getConnection()) {
+            if (titles != null) return indexedResults(conn, metadata, index, titles, pending);
+
             // 纯数字查询先按歌曲 ID 精确命中：用户从详情页地址（/detail/148）或客户端里抄来的编号，
             // 直接给这一首，不再去拼标题 / 歌手 / 歌词的模糊匹配——也就不会因为「148」这串数字
             // 恰好出现在别的曲目里，把用户要的那首挤到后面去。
@@ -235,7 +245,7 @@ public class MusicSearchHandler extends ApiServlet {
             if (allowLyrics || scoredResults.isEmpty()) {
                 // 索引召回 / 回表失败只降级：已经拿到的元数据结果必须照常返回。
                 try {
-                    mergeIndexSearchResults(conn, metadata, scoredResults, allowLyrics);
+                    mergeIndexSearchResults(conn, metadata, scoredResults, allowLyrics, 0);
                 } catch (Exception e) {
                     logger.warn("索引召回失败，继续使用元数据结果: query='{}', error={}",
                             query, e.toString());
@@ -256,6 +266,81 @@ public class MusicSearchHandler extends ApiServlet {
         }
 
         return results;
+    }
+
+    /** 主库按真实 ID 回表。只对仍然存在且标题未变的候选采用歌名索引排名。 */
+    private List<Music> indexedResults(Connection conn, MetadataQuery metadata,
+                                       SearchIndexService index, List<TitleIndex.Hit> titles,
+                                       List<Integer> pending) throws SQLException {
+        String query = metadata.raw();
+        Integer requested = parseMusicId(query).orElse(null);
+        var ids = new LinkedHashSet<Integer>();
+        if (requested != null) ids.add(requested);
+        titles.stream().limit(MAX_INDEX_HITS).forEach(hit -> ids.add(hit.id()));
+        ids.addAll(pending);
+        Map<Integer, Music> current = fetchMusicByIdsWithPinyin(conn, new ArrayList<>(ids));
+        if (!pending.isEmpty()) {
+            var changed = new HashMap<Integer, String>();
+            for (int id : pending) {
+                Music music = current.get(id);
+                if (music != null && music.getTitle() != null) changed.put(id, music.getTitle());
+            }
+            var combined = new ArrayList<>(TitleIndex.changed(query, changed));
+            for (var hit : titles) if (!changed.containsKey(hit.id())) combined.add(hit);
+            titles = combined;
+        }
+        // 保留编号直达的单曲语义。仅当有同名数字标题时，才一起返回相互独立的候选。
+        if (requested != null && current.containsKey(requested) && titles.stream().noneMatch(hit ->
+                hit.tier() >= 5 && current.containsKey(hit.id()) && hit.title().equals(current.get(hit.id()).getTitle()))) {
+            return List.of(current.get(requested));
+        }
+        var ranked = new ArrayList<ScoredMusic>();
+        // 独立的整数区间保证完全和规范化匹配优先。纯编号定位在别名之前。
+        boolean strong = false;
+        for (var hit : titles) {
+            Music music = current.get(hit.id());
+            if (music == null || !hit.title().equals(music.getTitle())) continue;
+            if (hit.tier() < 5 && requested != null && requested == hit.id()) continue;
+            if (hit.tier() >= 5 && requested != null && requested == hit.id()) requested = null;
+            strong |= hit.tier() >= 4;
+            ranked.add(new ScoredMusic(music, 3_000_000 + hit.tier() * 100_000 + hit.quality()));
+        }
+        if (requested != null && current.containsKey(requested)) {
+            ranked.add(new ScoredMusic(current.get(requested), 3_450_000));
+            strong = true;
+        }
+        if (!strong && ranked.size() < SEARCH_LIMIT) {
+            try {
+                // 文字解析、词序和“歌名 + 歌手”仍由原有评分器验证。
+                boolean lyrics = shouldSearchLyricsForQuery(query, 0, !ranked.isEmpty());
+                long deadline = System.nanoTime() + 200_000_000L;
+                mergeIndexSearchResults(conn, metadata, ranked, lyrics, deadline);
+                if (ranked.isEmpty()) mergeCombined(conn, query, index, ranked, deadline);
+            } catch (Exception e) {
+                logger.warn("补充索引召回失败，保留歌名结果", e);
+            }
+        }
+        ranked.sort(java.util.Comparator.comparingInt((ScoredMusic s) -> s.score).reversed()
+                .thenComparingInt(s -> s.music.getId()));
+        return ranked.stream().limit(SEARCH_LIMIT).map(s -> s.music).toList();
+    }
+
+    private void mergeCombined(Connection conn, String query, SearchIndexService index,
+                               List<ScoredMusic> ranked, long deadline) throws SQLException {
+        List<List<String>> splits = MusicSearchRanker.splitConcatenations(query);
+        if (splits.isEmpty()) return;
+        Set<Integer> ids = new LinkedHashSet<>();
+        // 至多七种拆分，两段都必须分别命中角色。限制每种假设的候选数。
+        for (List<String> split : splits) {
+            for (var hit : index.supplement(String.join(" ", split), 10, SearchScope.METADATA, deadline)) {
+                int id = parseTrackId(hit.trackId());
+                if (id > 0) ids.add(id);
+            }
+        }
+        for (Music music : fetchMusicByIdsWithPinyin(conn, new ArrayList<>(ids)).values()) {
+            int score = MusicSearchRanker.concatenatedConfidentScore(toRankerFields(music), splits);
+            if (score > 0) ranked.add(new ScoredMusic(music, score));
+        }
     }
 
     /**
@@ -402,8 +487,9 @@ public class MusicSearchHandler extends ApiServlet {
      * @return 本次新增的候选数；索引未启用 / 无命中时返回 0
      */
     private int mergeIndexSearchResults(
-            Connection conn, MetadataQuery metadata, List<ScoredMusic> scoredResults, boolean allowLyrics)
+            Connection conn, MetadataQuery metadata, List<ScoredMusic> scoredResults, boolean allowLyrics, long deadline)
             throws SQLException {
+        boolean bounded = deadline != 0;
         String query = metadata.raw();
         SearchIndexService indexService = Main.getSearchIndexService();
         if (indexService == null || !indexService.enabled()) {
@@ -412,7 +498,9 @@ public class MusicSearchHandler extends ApiServlet {
 
         Set<Integer> seenIds = new HashSet<>();
         List<Integer> metadataIds = new ArrayList<>();
-        for (SearchSession.SearchHit hit : indexService.searchMetadata(query, MAX_INDEX_HITS, 1)) {
+        for (SearchSession.SearchHit hit : bounded
+                ? indexService.supplement(query, MAX_INDEX_HITS, SearchScope.METADATA, deadline)
+                : indexService.searchMetadata(query, MAX_INDEX_HITS, 1)) {
             int id = parseTrackId(hit.trackId());
             if (id > 0 && seenIds.add(id)) {
                 metadataIds.add(id);
@@ -457,7 +545,9 @@ public class MusicSearchHandler extends ApiServlet {
 
         List<Integer> lyricIds = new ArrayList<>();
         seenIds.clear();
-        for (SearchSession.SearchHit hit : indexService.searchLyrics(query, MAX_INDEX_HITS, 1)) {
+        for (SearchSession.SearchHit hit : bounded
+                ? indexService.supplement(query, MAX_INDEX_HITS, SearchScope.LYRICS, deadline)
+                : indexService.searchLyrics(query, MAX_INDEX_HITS, 1)) {
             int id = parseTrackId(hit.trackId());
             if (id > 0 && seenIds.add(id) && !existingIds.contains(id)) {
                 lyricIds.add(id);

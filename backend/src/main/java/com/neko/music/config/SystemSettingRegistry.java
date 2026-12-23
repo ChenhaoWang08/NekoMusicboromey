@@ -169,6 +169,8 @@ public final class SystemSettingRegistry {
             flag("search_index.enabled", Group.SEARCH, "启用索引召回", true,
                     "开启后搜索使用本地 FTS5 索引召回（歌名 / 歌手 / 专辑 / 歌词 / 拼音 / 读音 / 模糊）；"
                             + "关闭后只保留元数据 LIKE 检索，歌词正文无法被搜索"),
+            flag("search_index.title_lookup", Group.SEARCH, "启用歌名分级检索", true,
+                    "索引就绪后使用歌名、前缀和字符片段查询。关闭后恢复原查询，仍同步维护索引"),
             text("search_index.path", Group.SEARCH, "索引文件路径", "data/search.db",
                     "SQLite 索引文件位置；相对路径按进程工作目录解析").restart(),
             number("search_index.refresh_seconds", Group.SEARCH, "刷新间隔（秒）", "300",

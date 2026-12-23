@@ -1,0 +1,62 @@
+{
+  "debounce": 500,
+  "delay": 20,
+  "tests": [
+    {
+      "name": "ime-in-progress",
+      "input": "Rage → xiao",
+      "expected": [
+        0,
+        null
+      ],
+      "actual": [
+        0,
+        null
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "ime-confirm",
+      "input": "小苹果",
+      "expected": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "actual": [
+        [
+          "小苹果"
+        ],
+        "小苹果"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "keyboard-backspace",
+      "input": "小苹果 → 小苹",
+      "expected": [
+        "小苹",
+        "小苹果"
+      ],
+      "actual": [
+        "小苹",
+        "小苹果"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "outside-before-start",
+      "input": "Rage → outside",
+      "expected": [
+        0,
+        null
+      ],
+      "actual": [
+        0,
+        null
+      ],
+      "status": "PASS"
+    }
+  ]
+}

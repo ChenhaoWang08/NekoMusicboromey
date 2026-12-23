@@ -34,15 +34,10 @@ import {
 const router = useRouter()
 
 const searchQuery = ref('')
-const searchResults = ref(null)
-const showResults = ref(false)
+const searchResults = ref([])
 const searchRoot = ref(null)
 let debounceTimer = null
-/**
- * 请求序号：搜索请求是并发的，先发的可能后到。只采纳“最后一次发起”
- * 的结果，避免旧响应把用户刚输入的新结果覆盖掉。
- */
-let searchSeq = 0
+let suggestionController = null
 
 const isLoggedIn = ref(false)
 const user = ref(null)
@@ -123,52 +118,49 @@ function handleImageError(event) {
   event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
 }
 
+// 关键词一变化就失效，不能等到下一次防抖结束才丢弃旧结果。
+function cancelSuggestions() {
+  clearTimeout(debounceTimer)
+  debounceTimer = null
+  suggestionController?.abort()
+  suggestionController = null
+  searchResults.value = []
+}
+
 async function fetchSearchResults(query) {
-  const seq = ++searchSeq
+  debounceTimer = null
+  const controller = new AbortController()
+  suggestionController = controller
+  const { signal } = controller
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query }),
+      signal,
     })
     const data = await response.json()
-    // 期间又发起了新的搜索：丢弃本次结果
-    if (seq !== searchSeq) return
-    if (response.ok && data.success && data.results) {
+    if (!signal.aborted && response.ok && data.success && Array.isArray(data.results)) {
       searchResults.value = data.results
-      showResults.value = true
-    } else {
-      searchResults.value = null
-      showResults.value = false
     }
   } catch (error) {
-    if (seq !== searchSeq) return
-    console.error('搜索请求失败:', error)
-    searchResults.value = null
-    showResults.value = false
+    if (!signal.aborted) console.error('搜索请求失败:', error)
+  } finally {
+    if (suggestionController === controller) suggestionController = null
   }
 }
 
-function onSearchInput() {
-  if (debounceTimer) clearTimeout(debounceTimer)
-  if (!searchQuery.value.trim()) {
-    // 清空输入：让在途请求的结果失效，并收起下拉
-    searchSeq++
-    searchResults.value = null
-    showResults.value = false
-    return
-  }
-  debounceTimer = setTimeout(() => fetchSearchResults(searchQuery.value), 500)
+function onSearchInput(query) {
+  cancelSuggestions()
+  if (!query.trim()) return
+  debounceTimer = setTimeout(() => fetchSearchResults(query), 500)
 }
 
-async function performSearch() {
-  if (!searchQuery.value.trim()) return
+function performSearch(event) {
+  // 选字时松开 Enter 可能已结束合成，在按下时识别输入法（部分浏览器只标记 229）。
+  if (event.isComposing || event.keyCode === 229 || event.repeat || !searchQuery.value.trim()) return
   const query = searchQuery.value
-  if (debounceTimer) clearTimeout(debounceTimer)
-  // 别再让在途的下拉搜索把面板重新弹出来
-  searchSeq++
-  searchResults.value = null
-  showResults.value = false
+  cancelSuggestions()
   // 查询串形式：查询词里的 / 编码成 %2F 在 path 里会被 Jetty 拒绝
   router.push({ name: 'search', query: { q: query } })
 }
@@ -182,17 +174,13 @@ function selectResult(result) {
   const index = list.findIndex((item) => String(item?.id) === String(result?.id))
   if (list.length) playTracks(list, index >= 0 ? index : 0)
   else playTrack(result)
-  searchSeq++
-  searchResults.value = null
-  showResults.value = false
+  cancelSuggestions()
 }
 
 function goHome() {
-  router.push('/')
-  searchSeq++
+  cancelSuggestions()
   searchQuery.value = ''
-  searchResults.value = null
-  showResults.value = false
+  router.push('/')
 }
 
 function goToLogin() {
@@ -216,7 +204,7 @@ async function logout() {
 
 function handleClickOutside(event) {
   if (searchRoot.value && !searchRoot.value.contains(event.target)) {
-    showResults.value = false
+    cancelSuggestions()
   }
 }
 
@@ -240,7 +228,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
+  cancelSuggestions()
   window.removeEventListener('storage', handleStorageChange)
   window.removeEventListener(USER_VIP_SYNC_EVENT, initializeUserState)
   window.removeEventListener(NOTIFICATION_SYNC_EVENT, handleNotificationSync)
@@ -267,10 +255,11 @@ onUnmounted(() => {
           :placeholder="$t('nav.searchPlaceholder')"
           clearable
           @update:model-value="onSearchInput"
-          @enter="performSearch"
+          @compositionstart="cancelSuggestions"
+          @keydown.enter="performSearch"
         />
 
-        <div v-if="showResults && searchResults && searchResults.length" class="search-panel">
+        <div v-if="searchResults.length" class="search-panel">
           <button
             v-for="result in searchResults"
             :key="result.id"

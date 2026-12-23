@@ -1,0 +1,4 @@
+a1000000/F.log 2026-12-24 06:07:33 WARN  - 索引查询失败: query=火焰阿尔 卑斯, error=org.sqlite.SQLiteException: [SQLITE_INTERRUPT] Operation terminated by sqlite3_interrupt() (interrupted)
+longer/a1000000/F.log 2026-12-24 06:07:34 WARN  - 索引查询失败: query=火焰阿尔 卑斯, error=org.sqlite.SQLiteException: [SQLITE_INTERRUPT] Operation terminated by sqlite3_interrupt() (interrupted)
+Verify before numeric correction
+3000	启用：按 ID	2	[2]	[2, 5, 3, 17, 18, 15, 19, 82, 202, 226, 47, 61, 128, 182, 68, 77, 12, 79, 157, 167, 189, 206, 40, 53, 78, 108, 126, 136, 140, 150, 163, 166, 198, 223, 233, 46, 55, 64, 87, 88, 102, 127, 149, 222, 16, 181, 230, 54, 85, 103]	FAIL

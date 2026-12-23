@@ -1,0 +1,69 @@
+catalog_size	case	input	expected	actual	status
+4	A/Top1	小苹果	1	1	PASS
+4	A/Top1	小苹	1	1	PASS
+4	A/Top1	苹果	1	1	PASS
+4	A/Top1	小苹菓	1	1	PASS
+4	A/Top1	小蘋果	1	1	PASS
+4	A/Top1	xiao ping guo	1	1	PASS
+4	B/Top1	Rage Your Dream	2	2	PASS
+4	B/Top1	rage your dream	2	2	PASS
+4	B/Top1	RAGE YOUR DREAM	2	2	PASS
+4	B/Top1	Rage Your	2	2	PASS
+4	B/Top1	Your Dream	2	2	PASS
+4	B/Top1	Rage Your Drean	2	2	PASS
+4	B/Top1	Rage Your Drem	2	2	PASS
+4	B/Top1	Rgae Your Dream	2	2	PASS
+4	C/Top1	5:20	3	3	PASS
+4	C/Top1	５：２０	3	3	PASS
+4	C/Top1	5：20	3	3	PASS
+4	C/Top1	五冒号二十	3	3	PASS
+4	C/Top1	520	3	3	PASS
+4	C/Top1	5:2	3	3	PASS
+4	D/Top1	Sunflower	4	4	PASS
+4	D/Top1	sunflower	4	4	PASS
+4	D/Top1	SUNFLOWER	4	4	PASS
+4	D/Top1	Sunflow	4	4	PASS
+4	D/Top1	flower	4	4	PASS
+4	D/Top1	Sunflawer	4	4	PASS
+4	D/Top1	Sun Flower	4	4	PASS
+4	标题首字母前缀	ry	[2]	[2]	PASS
+3000	启用：原名、真实编号、别名	520	[5, 520, 3]	[5, 520, 3]	PASS
+3000	启用：按 ID	2	[2]	[2]	PASS
+3000	同名歌曲按真实编号保留	Same Name	[9, 10, 11]	[9, 10, 11]	PASS
+3000	歌手首字母命中至少一首真实曲目	bw	Blue Wave	Blue Wave	PASS
+3000	原名、歌词标记、封面路径	ＲＡＧＥ　ＹＯＵＲ　ＤＲＥＡＭ	Track[id=2, title=Rage Your Dream, artist=m.o.v.e, lrc=false, cover=/api/music/cover/2]	Track[id=2, title=Rage Your Dream, artist=m.o.v.e, lrc=false, cover=/api/music/cover/2]	PASS
+3000	原名、歌词标记、封面路径	５：２０	Track[id=3, title=5:20, artist=风车, lrc=false, cover=/api/music/cover/3]	Track[id=3, title=5:20, artist=风车, lrc=false, cover=/api/music/cover/3]	PASS
+3000	原名、歌词标记、封面路径	海边还留着昨天的约定	Track[id=27, title=Something Different, artist=风车, lrc=true, cover=/api/music/cover/27]	Track[id=27, title=Something Different, artist=风车, lrc=true, cover=/api/music/cover/27]	PASS
+3000	原名、歌词标记、封面路径	LAYER STAKC FUNK	Track[id=28, title=River & Stone, artist=夜雨, lrc=true, cover=/api/music/cover/28]	Track[id=28, title=River & Stone, artist=夜雨, lrc=true, cover=/api/music/cover/28]	PASS
+3000	通知已到，索引未刷新	GarnetPebble	[]	[]	PASS
+3000	入库后立即重放	GarnetPebble	[9001]	[9001]	PASS
+3000	新增后刷新	GarnetPebble	[9001]	[9001]	PASS
+3000	改名尚未刷新，直接读旧标题索引	GarnetPebble	[9001]	[9001]	PASS
+3000	改名尚未刷新，处理器回表过滤旧标题	GarnetPebble	[]	[]	PASS
+3000	周期刷新后旧名	GarnetPebble	[]	[]	PASS
+3000	周期刷新后新名	QuartzHarbor	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	1 QuartzHarbor → GarnetPebble + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	GarnetPebble	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	2 GarnetPebble → QuartzHarbor + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	QuartzHarbor	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	3 QuartzHarbor → GarnetPebble + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	GarnetPebble	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	4 GarnetPebble → QuartzHarbor + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	QuartzHarbor	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	5 QuartzHarbor → GarnetPebble + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	GarnetPebble	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	6 GarnetPebble → QuartzHarbor + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	QuartzHarbor	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	7 QuartzHarbor → GarnetPebble + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	GarnetPebble	[9001]	[9001]	PASS
+3000	并发刷新时无错配，四路读校验通过数	8 GarnetPebble → QuartzHarbor + Rage Your Dream + 小苹果	4	4	PASS
+3000	并发刷新结束后新名可见	QuartzHarbor	[9001]	[9001]	PASS
+3000	删除尚未刷新，直接读旧标题索引	QuartzHarbor	[9001]	[9001]	PASS
+3000	删除尚未刷新，处理器过滤失效 ID	QuartzHarbor	[]	[]	PASS
+3000	删除事件后直接读索引	QuartzHarbor	[]	[]	PASS
+3000	删除事件后读处理器	QuartzHarbor	[]	[]	PASS
+3000	关闭：标题分支未接管	520	true	true	PASS
+3000	关闭：恢复原数字 ID 优先	520	[520]	[520]	PASS
+3000	关闭：按 ID 只返回该歌曲	2	[2]	[2]	PASS
+3000	原名、歌词标记、封面路径	海边还留着昨天的约定	Track[id=27, title=Something Different, artist=风车, lrc=true, cover=/api/music/cover/27]	Track[id=27, title=Something Different, artist=风车, lrc=true, cover=/api/music/cover/27]	PASS
+3000	重新开启：恢复标题优先	520	[5, 520, 3]	[5, 520, 3]	PASS

@@ -49,6 +49,22 @@ class SystemSettingRegistryTest {
     }
 
     @Test
+    @DisplayName("歌名检索开关可独立热切换且不关闭全文索引")
+    void titleLookupCanBeToggledWithoutRestart() {
+        var setting = SystemSettingRegistry.find("search_index.title_lookup").orElseThrow();
+        assertEquals(SystemSettingDefinition.Group.SEARCH, setting.group());
+        assertEquals("true", setting.defaultValue());
+        assertFalse(setting.restartRequired());
+        var config = new ConfigManager();
+        assertTrue(config.isTitleLookupEnabled());
+        config.applyOverrides(java.util.Map.of(setting.key(), "false"));
+        assertFalse(config.isTitleLookupEnabled());
+        assertTrue(config.isSearchIndexEnabled());
+        config.applyOverrides(java.util.Map.of(setting.key(), "true"));
+        assertTrue(config.isTitleLookupEnabled());
+    }
+
+    @Test
     @DisplayName("展示信息与出厂值齐备")
     void metadataIsPresent() {
         for (SystemSettingDefinition definition : SystemSettingRegistry.all()) {

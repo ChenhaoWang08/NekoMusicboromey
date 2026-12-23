@@ -35,11 +35,11 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * SQLite FTS5 索引存储（schema v7 / analyzer v13）。
+ * SQLite FTS5 索引存储（schema v8 / analyzer v13）。
  *
  * <p>要点：
  * <ul>
- *   <li>三张表结构冻结：{@code search_docs} / {@code search_fts} / {@code search_meta}；
+ *   <li>歌名索引与以下三张表同事务更新：{@code search_docs} / {@code search_fts} / {@code search_meta}；
  *       FTS 列序即 bm25 权重序，不得改动；</li>
  *   <li>contentless FTS（{@code content=''} + {@code contentless_delete=1}），
  *       倒排只存 postings / 位置；</li>
@@ -55,7 +55,7 @@ public final class FtsStore implements AutoCloseable {
     private static final Logger logger = LoggerFactory.getLogger(FtsStore.class);
 
     /** schema 版本；schema 变更必须递增（触发全量重建）。 */
-    public static final int SCHEMA_VERSION = 7;
+    public static final int SCHEMA_VERSION = 8;
 
     /** FTS 列（顺序 = bm25 权重顺序，冻结）。 */
     static final String FTS_COLUMNS =
@@ -89,6 +89,7 @@ public final class FtsStore implements AutoCloseable {
     /** 写入 FTS 倒排的一篇文档分析后词元；与 FTS 列一一对应。 */
     public static final class DocTokens {
         public String trackId = "";
+        public String rawTitle;
         public String titleTok = "";
         public String artistTok = "";
         public String albumTok = "";
@@ -273,6 +274,9 @@ public final class FtsStore implements AutoCloseable {
             ins.executeUpdate();
         }
 
+        if (fields.rawTitle != null) {
+            TitleIndex.put(connection, docId, Integer.parseInt(fields.trackId), fields.rawTitle, true);
+        }
         afterWrite();
     }
 
@@ -288,7 +292,35 @@ public final class FtsStore implements AutoCloseable {
             rm.setLong(1, docId);
             rm.executeUpdate();
         }
+        TitleIndex.delete(connection, docId);
         afterWrite();
+    }
+
+    /** 补充检索共享一个截止时间，命中高频词时也要能让出只读连接。 */
+    synchronized <T> T timed(long deadline, java.util.function.Supplier<T> action) {
+        try {
+            org.sqlite.ProgressHandler.setHandler(connection, 2048, new org.sqlite.ProgressHandler() {
+                @Override protected int progress() {
+                    return System.nanoTime() - deadline >= 0 ? 1 : 0;
+                }
+            });
+            try {
+                return action.get();
+            } finally {
+                org.sqlite.ProgressHandler.clearHandler(connection);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("设置检索时限失败", e);
+        }
+    }
+
+    synchronized List<TitleIndex.Hit> titles(String query) {
+        ensureOpen();
+        try {
+            return TitleIndex.lookup(connection, query);
+        } catch (SQLException e) {
+            throw new IllegalStateException("歌名索引读取失败", e);
+        }
     }
 
     /** 回滚挂起事务（失败路径用），避免 autoCommit=false 的事务长期悬挂。 */
@@ -689,6 +721,7 @@ public final class FtsStore implements AutoCloseable {
     /* ------------------------------------------------------------------ */
 
     private void ensureSchema() throws SQLException {
+        TitleIndex.create(connection, true);
         exec("""
                 CREATE TABLE IF NOT EXISTS search_docs (
                   doc_id INTEGER PRIMARY KEY,

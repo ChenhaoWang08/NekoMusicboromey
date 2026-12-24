@@ -1,0 +1,55 @@
+test_bad_audio_and_truncation (test_cuda11.CudaTests.test_bad_audio_and_truncation) ... ok
+test_both_eos_and_prompt_ownership (test_cuda11.CudaTests.test_both_eos_and_prompt_ownership) ... ok
+test_budget_is_not_eos (test_cuda11.CudaTests.test_budget_is_not_eos) ... ok
+test_close_no_extra_work (test_cuda11.CudaTests.test_close_no_extra_work) ... ok
+test_cuda_load_options_and_allocator (test_cuda11.CudaTests.test_cuda_load_options_and_allocator) ... ok
+test_cycle_stops_work (test_cuda11.CudaTests.test_cycle_stops_work) ... ok
+test_error_propagation_and_no_retry (test_cuda11.CudaTests.test_error_propagation_and_no_retry) ... ok
+test_integrity (test_cuda11.CudaTests.test_integrity) ... ok
+test_preserve_repetition (test_cuda11.CudaTests.test_preserve_repetition) ... ok
+test_real_transformers_tiny_cpu (test_cuda11.CudaTests.test_real_transformers_tiny_cpu) ... ok
+test_content_cache_and_model_identity (test_jobs11.Queue.test_content_cache_and_model_identity) ... ok
+test_exclusive_and_cancel_tree (test_jobs11.Queue.test_exclusive_and_cancel_tree) ... ok
+test_input_and_model_changed (test_jobs11.Queue.test_input_and_model_changed) ... ok
+test_interruption_requires_explicit_retry (test_jobs11.Queue.test_interruption_requires_explicit_retry) ... ok
+test_noncacheable (test_jobs11.Queue.test_noncacheable) ... ok
+test_reject_bad_paths_and_limits (test_jobs11.Queue.test_reject_bad_paths_and_limits) ... ok
+test_result_corrupt_requires_manual_retry (test_jobs11.Queue.test_result_corrupt_requires_manual_retry) ... ok
+test_schema_even_with_matching_digest (test_jobs11.Queue.test_schema_even_with_matching_digest) ... ok
+test_timeout_and_tree_rss (test_jobs11.Queue.test_timeout_and_tree_rss) ... ok
+test_ttl_and_queued_cancel (test_jobs11.Queue.test_ttl_and_queued_cancel) ... ok
+test_clear (test_policy11.TestAuto.test_clear) ... ok
+test_cumulative_budget (test_policy11.TestAuto.test_cumulative_budget) ... ok
+test_deadline_and_cancel (test_policy11.TestAuto.test_deadline_and_cancel) ... ok
+test_failed_mix_admits_at_most_one_stem (test_policy11.TestAuto.test_failed_mix_admits_at_most_one_stem) ... ok
+test_failed_second_cannot_publish_first (test_policy11.TestAuto.test_failed_second_cannot_publish_first) ... ok
+test_fault_retains_charge (test_policy11.TestAuto.test_fault_retains_charge) ... ok
+test_full_sparse (test_policy11.TestAuto.test_full_sparse) ... ok
+test_invalid_and_mismatch (test_policy11.TestAuto.test_invalid_and_mismatch) ... ok
+test_invalid_length (test_policy11.TestAuto.test_invalid_length) ... ok
+test_no_duplicate_read_of_failed_mix (test_policy11.TestAuto.test_no_duplicate_read_of_failed_mix) ... ok
+test_off (test_policy11.TestAuto.test_off) ... ok
+test_rc (test_policy11.TestAuto.test_rc) ... ok
+test_repeat_is_not_a_gap (test_policy11.TestAuto.test_repeat_is_not_a_gap) ... ok
+test_silence (test_policy11.TestAuto.test_silence) ... ok
+test_na (test_probe11.TestProbe.test_na) ... ok
+test_private_error (test_probe11.TestProbe.test_private_error) ... ok
+test_ref (test_probe11.TestProbe.test_ref) ... ok
+test_self_contained_audio (test_probe11.TestProbe.test_self_contained_audio) ... ok
+test_stats (test_probe11.TestProbe.test_stats) ... ok
+test_bounds (test_vocals11.PlanTests.test_bounds) ... ok
+test_budget (test_vocals11.PlanTests.test_budget) ... ok
+test_missing_home (test_vocals11.PlanTests.test_missing_home) ... ok
+test_untrusted_weights (test_vocals11.PlanTests.test_untrusted_weights) ... ok
+test_bad_input_no_load (test_vocals11.WaveTests.test_bad_input_no_load) ... ok
+test_budget_no_load (test_vocals11.WaveTests.test_budget_no_load) ... ok
+test_excess_peak (test_vocals11.WaveTests.test_excess_peak) ... ok
+test_oom_propagates_once (test_vocals11.WaveTests.test_oom_propagates_once) ... ok
+test_rms_edges_and_context (test_vocals11.WaveTests.test_rms_edges_and_context) ... ok
+test_silence_dc_no_load (test_vocals11.WaveTests.test_silence_dc_no_load) ... ok
+test_unsafe_stem (test_vocals11.WaveTests.test_unsafe_stem) ... ok
+
+----------------------------------------------------------------------
+Ran 50 tests in 8.833s
+
+OK

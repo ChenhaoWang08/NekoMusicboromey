@@ -1,0 +1,26 @@
+{
+  "state": "complete",
+  "cached": true,
+  "attempt": 1,
+  "duplicate_runs": 0,
+  "profile": {
+    "backend": "mlx",
+    "elapsed_s": 6.603377832914703,
+    "load_s": 1.7427269170293584,
+    "main_calls": 1,
+    "main_s": 3.740217958926223,
+    "mlx_peak_bytes": 3800521400,
+    "precision": "mlx4",
+    "read_s": 0.44836499996017665,
+    "rss_end": 2392473600
+  },
+  "peak_rss_mib": 2309.45,
+  "mode": "off",
+  "review_s": 0.004093084018677473,
+  "extra_calls": 0,
+  "asr": 0,
+  "separation": 0,
+  "submit_s": 0.6299514590064064,
+  "worker_s": 7.6192788750631735,
+  "second_submit_s": 0.6576932079624385
+}

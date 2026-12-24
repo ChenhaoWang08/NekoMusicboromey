@@ -1,0 +1,26 @@
+{
+  "cpu": "Apple M5 Pro",
+  "memory": 25769803776,
+  "platform": "macOS-26.5.2-arm64-arm-64bit",
+  "python": "3.12.13",
+  "os": "26.5.2",
+  "torch_cuda": false,
+  "torch_mps": true,
+  "versions": {
+    "torch": "2.14.1",
+    "torchaudio": "2.11.1",
+    "mlx": "0.32.5",
+    "mlx-audio": "0.5.4",
+    "mlx-lm": null,
+    "transformers": "5.17.0",
+    "tokenizers": "0.23.3",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "psutil": "7.2.2",
+    "regex": "2026.12.23",
+    "demucs": "4.0.1",
+    "rapidfuzz": "4.0.1"
+  },
+  "ffmpeg": "ffmpeg version 9.0.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "head": "e9ff4b8f37db20a6e63ecf1da04b409bad85f293"
+}

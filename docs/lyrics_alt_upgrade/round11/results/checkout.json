@@ -1,0 +1,54 @@
+[
+  {
+    "state": "complete",
+    "cached": true,
+    "attempt": 1,
+    "duplicate_runs": 0,
+    "profile": {
+      "backend": "mlx",
+      "elapsed_s": 6.3989192500011995,
+      "load_s": 1.648298916989006,
+      "main_calls": 1,
+      "main_s": 3.653131666011177,
+      "mlx_peak_bytes": 3800521400,
+      "precision": "mlx4",
+      "read_s": 0.4260767500381917,
+      "rss_end": 2294562816
+    },
+    "peak_rss_mib": 2310.11,
+    "mode": "off",
+    "review_s": 0.003932457999326289,
+    "extra_calls": 0,
+    "asr": 0,
+    "separation": 0,
+    "submit_s": 0.6183262499980628,
+    "worker_s": 7.3980199579382315,
+    "second_submit_s": 0.6189690419705585
+  },
+  {
+    "state": "complete",
+    "cached": true,
+    "attempt": 1,
+    "duplicate_runs": 0,
+    "profile": {
+      "backend": "mlx",
+      "elapsed_s": 6.385932540986687,
+      "load_s": 1.6109065000200644,
+      "main_calls": 1,
+      "main_s": 3.651269166963175,
+      "mlx_peak_bytes": 3800521400,
+      "precision": "mlx4",
+      "read_s": 0.43334112502634525,
+      "rss_end": 2401746944
+    },
+    "peak_rss_mib": 2308.08,
+    "mode": "auto",
+    "review_s": 0.02055145800113678,
+    "extra_calls": 0,
+    "asr": 0,
+    "separation": 0,
+    "submit_s": 0.6078122920589522,
+    "worker_s": 7.428148832987063,
+    "second_submit_s": 0.6161087920190766
+  }
+]

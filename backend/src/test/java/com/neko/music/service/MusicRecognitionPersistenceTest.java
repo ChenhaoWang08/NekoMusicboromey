@@ -4,12 +4,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -232,6 +235,85 @@ class MusicRecognitionPersistenceTest {
         assertEquals(3, restored.index().findBest(
                 fingerprint(landmark(100, 21), landmark(700, 221), landmark(800, 421)), 3, 0.1)
                 .orElseThrow().musicId());
+    }
+
+    @Test
+    void saveDropsTonalFingerprintsOfTracksMissingFromIndexedTracks() throws Exception {
+        MusicRecognitionService.Track first = track(1, "First");
+        MusicRecognitionService.Track third = track(3, "Third");
+        TonalFingerprintEngine.TonalFingerprint firstTonal = tonalFingerprint(24);
+        TonalFingerprintEngine.TonalFingerprint secondTonal = tonalFingerprint(30);
+        TonalFingerprintEngine.TonalFingerprint thirdTonal = tonalFingerprint(36);
+        List<MusicRecognitionService.CatalogEntry> catalog = List.of(
+                entry(first, "1.mp3", 101L, 1_000L),
+                entry(third, "3.mp3", 303L, 3_000L));
+        TonalFingerprintEngine.Index.Builder tonalBuilder = TonalFingerprintEngine.Index.builder();
+        tonalBuilder.add(1, firstTonal);
+        tonalBuilder.add(2, secondTonal);
+        tonalBuilder.add(3, thirdTonal);
+        MusicRecognitionService.IndexSnapshot snapshot = new MusicRecognitionService.IndexSnapshot(
+                AudioFingerprintEngine.Index.build(Map.of(
+                        1, fingerprint(landmark(100, 10), landmark(200, 210)),
+                        3, fingerprint(landmark(400, 10), landmark(500, 210)))),
+                tonalBuilder.build(),
+                Map.of(1, first, 3, third),
+                Map.of(1, firstTonal, 2, secondTonal, 3, thirdTonal),
+                catalog,
+                System.currentTimeMillis());
+
+        MusicRecognitionService.FullIndexDiskCache cache = cache();
+        cache.save(snapshot);
+        MusicRecognitionService.IndexSnapshot restored = cache.load(catalog)
+                .orElseThrow(() -> new AssertionError("未进入 indexedTracks 的和声曲目不应对落盘文件造成破坏"));
+
+        assertEquals(Set.of(1, 3), new java.util.HashSet<>(restored.tonalFingerprints().keySet()));
+        assertEquals(firstTonal, restored.tonalFingerprints().get(1));
+        assertEquals(thirdTonal, restored.tonalFingerprints().get(3));
+        assertFalse(restored.tonalFingerprints().containsKey(2));
+        TonalFingerprintEngine.Index.Builder expectedTonal = TonalFingerprintEngine.Index.builder();
+        expectedTonal.add(1, firstTonal);
+        expectedTonal.add(3, thirdTonal);
+        assertEquals(expectedTonal.build().postingCount(), restored.tonalIndex().postingCount(),
+                "只存在于未索引曲目的和声 posting 也应一并清除");
+    }
+
+    @Test
+    void loadSkipsStaleTonalTrackRecordForDeletedMusic() throws Exception {
+        MusicRecognitionService.Track first = track(1, "First");
+        MusicRecognitionService.Track third = track(3, "Third");
+        TonalFingerprintEngine.TonalFingerprint firstTonal = tonalFingerprint(24);
+        TonalFingerprintEngine.TonalFingerprint thirdTonal = tonalFingerprint(36);
+        List<MusicRecognitionService.CatalogEntry> catalog = List.of(
+                entry(first, "1.mp3", 101L, 1_000L),
+                entry(third, "3.mp3", 303L, 3_000L));
+        TonalFingerprintEngine.Index.Builder tonalBuilder = TonalFingerprintEngine.Index.builder();
+        tonalBuilder.add(1, firstTonal);
+        tonalBuilder.add(3, thirdTonal);
+        MusicRecognitionService.IndexSnapshot original = new MusicRecognitionService.IndexSnapshot(
+                AudioFingerprintEngine.Index.build(Map.of(
+                        1, fingerprint(landmark(100, 10), landmark(200, 210)),
+                        3, fingerprint(landmark(400, 10), landmark(500, 210)))),
+                tonalBuilder.build(),
+                Map.of(1, first, 3, third),
+                Map.of(1, firstTonal, 3, thirdTonal),
+                catalog,
+                System.currentTimeMillis());
+
+        MusicRecognitionService.FullIndexDiskCache cache = cache();
+        cache.save(original);
+        Path file = tempDirectory.resolve("library.nfi");
+        Files.write(file, insertOrphanTonalTrack(Files.readAllBytes(file), 2));
+
+        MusicRecognitionService.IndexSnapshot restored = cache.load(catalog)
+                .orElseThrow(() -> new AssertionError("单首已删除曲目的陈旧和声记录不应让整份索引失效"));
+
+        assertEquals(Set.of(1, 3), new java.util.HashSet<>(restored.tonalFingerprints().keySet()));
+        assertEquals(firstTonal, restored.tonalFingerprints().get(1));
+        assertEquals(thirdTonal, restored.tonalFingerprints().get(3));
+        assertFalse(restored.tonalFingerprints().containsKey(2));
+
+        cache.save(restored);
+        assertTrue(cache.load(catalog).isPresent(), "重新落盘后陈旧和声曲目记录应被清除");
     }
 
     @Test
@@ -519,6 +601,74 @@ class MusicRecognitionPersistenceTest {
 
     private MusicRecognitionService.FullIndexDiskCache cache() {
         return new MusicRecognitionService.FullIndexDiskCache(tempDirectory.resolve("library.nfi"));
+    }
+
+    private static byte[] insertOrphanTonalTrack(byte[] original, int orphanId) throws IOException {
+        int position = 12; // magic + format + algorithm
+        int catalogCount = readInt(original, position);
+        position += 4;
+        for (int i = 0; i < catalogCount; i++) {
+            position += 4; // id
+            position = skipString(original, position);
+            position = skipString(original, position);
+            position = skipString(original, position);
+            position += 4; // duration
+            position = skipString(original, position);
+            position = skipString(original, position);
+            position = skipString(original, position);
+            boolean hasAudio = original[position++] != 0;
+            if (hasAudio) {
+                position = skipString(original, position);
+                position += 16; // size + modifiedAtMillis
+            }
+        }
+        int indexedCount = readInt(original, position);
+        position += 4 + indexedCount * 4;
+        int tonalHashCount = readInt(original, position);
+        position += 4;
+        for (int i = 0; i < tonalHashCount; i++) {
+            position += 8;
+            int postings = readInt(original, position);
+            position += 4 + postings * 8;
+        }
+        int tonalTrackCountOffset = position;
+        int tonalTrackCount = readInt(original, position);
+        position += 4;
+        for (int i = 0; i < tonalTrackCount; i++) {
+            position += 4 + 8;
+            int frames = readInt(original, position);
+            position += 4 + frames * 14;
+        }
+        int oldSectionOffset = Math.ceilDiv(position, 65_536) * 65_536;
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(original.length + 128);
+        bytes.write(original, 0, tonalTrackCountOffset);
+        try (DataOutputStream output = new DataOutputStream(bytes)) {
+            output.writeInt(tonalTrackCount + 1);
+        }
+        int recordsStart = tonalTrackCountOffset + 4;
+        bytes.write(original, recordsStart, position - recordsStart);
+        try (DataOutputStream output = new DataOutputStream(bytes)) {
+            output.writeInt(orphanId);
+            output.writeLong(16_000L);
+            output.writeInt(3);
+            output.write(new byte[3 * 14]);
+        }
+        int newSectionOffset = Math.ceilDiv(bytes.size(), 65_536) * 65_536;
+        bytes.write(new byte[newSectionOffset - bytes.size()]);
+        bytes.write(original, oldSectionOffset, original.length - oldSectionOffset);
+        return bytes.toByteArray();
+    }
+
+    private static int readInt(byte[] bytes, int offset) {
+        return ((bytes[offset] & 0xff) << 24)
+                | ((bytes[offset + 1] & 0xff) << 16)
+                | ((bytes[offset + 2] & 0xff) << 8)
+                | (bytes[offset + 3] & 0xff);
+    }
+
+    private static int skipString(byte[] bytes, int offset) {
+        return offset + 4 + readInt(bytes, offset);
     }
 
     private static MusicRecognitionService.Track track(int id, String title) {

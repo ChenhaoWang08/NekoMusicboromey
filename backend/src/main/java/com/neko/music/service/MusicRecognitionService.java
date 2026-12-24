@@ -1523,16 +1523,27 @@ public final class MusicRecognitionService implements AutoCloseable {
                             staleTonalPostings);
                 }
                 int tonalTrackCount = readCount(input, MAX_TRACKS, "tonal tracks");
+                int skippedTonalTracks = 0;
                 for (int i = 0; i < tonalTrackCount; i++) {
                     int musicId = input.readInt();
-                    if (!indexedIds.contains(musicId) || !tonalIds.add(musicId)) {
-                        throw new IOException("invalid tonal music id: " + musicId);
-                    }
                     long sampleCount = input.readLong();
                     int frameCount = readCount(input, MAX_TONAL_FRAMES, "tonal frames");
+                    if (!indexedIds.contains(musicId)) {
+                        // 旧索引可能残留已删除曲目的和声曲目记录，跳过即可，避免整份索引作废。
+                        input.skipNBytes(frameCount * 14L);
+                        skippedTonalTracks++;
+                        continue;
+                    }
+                    if (!tonalIds.add(musicId)) {
+                        throw new IOException("duplicate tonal music id: " + musicId);
+                    }
                     // 只记下位置并跳过数据：声纹留在文件里，查询校验候选曲目时再按需映射读取。
                     tonalLocations.add(musicId, counted.position, frameCount, sampleCount);
                     input.skipNBytes(frameCount * 14L);
+                }
+                if (skippedTonalTracks > 0) {
+                    logger.warn("持久化和声曲目段含 {} 首已删除曲目的陈旧记录，已在加载时跳过",
+                            skippedTonalTracks);
                 }
                 Map<Integer, TonalFingerprintEngine.TonalFingerprint> tonalFingerprints =
                         tonalLocations.map(file);
@@ -1716,7 +1727,10 @@ public final class MusicRecognitionService implements AutoCloseable {
 
                     snapshot.tonalIndex.writeTo(output, live);
 
-                    List<Integer> tonalIds = snapshot.tonalFingerprints.keySet().stream().sorted().toList();
+                    List<Integer> tonalIds = snapshot.tonalFingerprints.keySet().stream()
+                            .filter(live::test)
+                            .sorted()
+                            .toList();
                     output.writeInt(tonalIds.size());
                     for (int musicId : tonalIds) {
                         TonalFingerprintEngine.TonalFingerprint fingerprint =

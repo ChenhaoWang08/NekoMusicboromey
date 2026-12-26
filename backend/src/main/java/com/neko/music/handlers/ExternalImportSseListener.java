@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.neko.music.Main;
 import com.neko.music.i18n.ApiMessages;
 import com.neko.music.service.ExternalImportService;
+import com.neko.music.util.SseHeartbeat;
 import jakarta.servlet.AsyncContext;
 
 import java.io.IOException;
@@ -14,11 +15,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ExternalImportSseListener implements ExternalImportService.Listener {
     private final AsyncContext asyncContext;
     private final PrintWriter writer;
+    private final SseHeartbeat heartbeat;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     ExternalImportSseListener(AsyncContext asyncContext, PrintWriter writer) {
         this.asyncContext = asyncContext;
         this.writer = writer;
+        this.heartbeat = SseHeartbeat.start(asyncContext, writer);
     }
 
     @Override
@@ -110,20 +113,28 @@ final class ExternalImportSseListener implements ExternalImportService.Listener 
             closed.set(true);
             return;
         }
-        writer.print("event: " + event + "\n");
-        writer.print("data: " + json + "\n\n");
-        writer.flush();
-        if (writer.checkError()) {
-            closed.set(true);
+        synchronized (heartbeat.writeLock()) {
+            if (closed.get()) {
+                return;
+            }
+            writer.print("event: " + event + "\n");
+            writer.print("data: " + json + "\n\n");
+            writer.flush();
+            if (writer.checkError()) {
+                closed.set(true);
+            }
         }
     }
 
     private void finish() {
         closed.set(true);
-        try {
-            writer.flush();
-        } catch (RuntimeException ignored) {
-            // 连接已断开，忽略
+        heartbeat.close();
+        synchronized (heartbeat.writeLock()) {
+            try {
+                writer.flush();
+            } catch (RuntimeException ignored) {
+                // 连接已断开，忽略
+            }
         }
         try {
             asyncContext.complete();

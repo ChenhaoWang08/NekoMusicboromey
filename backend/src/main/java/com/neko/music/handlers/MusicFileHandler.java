@@ -14,6 +14,7 @@ import com.neko.music.util.HttpResourceCache;
 import com.neko.music.util.MusicLookup;
 import com.neko.music.util.PermissionHelper;
 import com.neko.music.util.RequestAuthUtil;
+import com.neko.music.util.SseHeartbeat;
 import com.neko.music.util.VipUtil;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -196,11 +197,16 @@ public class MusicFileHandler extends ApiServlet {
 
     private void streamJob(AsyncContext asyncContext, PrintWriter writer, int musicId,
                            MusicSeparationService.Job job, boolean privilegedAccess) {
+        SseHeartbeat heartbeat = SseHeartbeat.start(asyncContext, writer);
         int eventIndex = 0;
         try {
             MusicSeparationService.Event event;
             while ((event = job.awaitEvent(eventIndex++)) != null) {
-                if (!writeEvent(writer, musicId, event, privilegedAccess)) {
+                boolean written;
+                synchronized (heartbeat.writeLock()) {
+                    written = writeEvent(writer, musicId, event, privilegedAccess);
+                }
+                if (!written) {
                     break;
                 }
                 if ("done".equals(event.name()) || "error".equals(event.name())) {
@@ -210,6 +216,7 @@ public class MusicFileHandler extends ApiServlet {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            heartbeat.close();
             try {
                 asyncContext.complete();
             } catch (IllegalStateException ignored) {

@@ -339,7 +339,7 @@ public final class AudioMediaProbe {
         return codec.startsWith("pcm_") ? 16 : 0;
     }
 
-    private static String resolveFfmpeg() throws IOException {
+    static String resolveFfmpeg() throws IOException {
         if (Main.getConfigManager() == null) {
             return BundledFfmpegSupport.resolve("", false);
         }

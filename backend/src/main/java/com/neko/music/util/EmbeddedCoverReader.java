@@ -1,5 +1,9 @@
 package com.neko.music.util;
 
+import org.jaudiotagger.audio.AudioFile;
+import org.jaudiotagger.audio.AudioFileIO;
+import org.jaudiotagger.tag.Tag;
+import org.jaudiotagger.tag.images.Artwork;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +37,7 @@ public final class EmbeddedCoverReader {
     private static final int MAX_COVER_BYTES = 12 * 1024 * 1024;
     /** WAV 块扫描上限，防止损坏文件把请求线程拖在循环里。 */
     private static final int MAX_WAV_CHUNK_SCAN = 512;
+    private static final int MAX_MP4_MOOV_BYTES = 64 * 1024 * 1024;
 
     private EmbeddedCoverReader() {
     }
@@ -56,6 +61,29 @@ public final class EmbeddedCoverReader {
             }
             if (isWave(magic)) {
                 return readWave(channel);
+            }
+            if (isAiff(magic)) {
+                return readAiff(channel);
+            }
+            if (isMp4(magic)) {
+                return readMp4(channel);
+            }
+            if (isOgg(magic)) {
+                return OggComment.findCover(OggComment.read(audioFile));
+            }
+            if (isMatroska(magic)) {
+                return MatroskaAttachment.readCover(audioFile);
+            }
+            long size = channel.size();
+            if (size >= 32) {
+                byte[] footer = readAt(channel, size - 32, 32);
+                if (footer.length >= 8 && ascii(footer, 0, 8).equals("APETAGEX")) {
+                    return ApeTag.readCover(audioFile);
+                }
+            }
+            String ext = extension(audioFile);
+            if (".wma".equals(ext) || ".asf".equals(ext)) {
+                return readViaJAudioTagger(audioFile);
             }
             return Optional.empty();
         } catch (Exception e) {
@@ -339,6 +367,158 @@ public final class EmbeddedCoverReader {
         return Optional.empty();
     }
 
+    // ---------------------------------------------------------------- AIFF
+
+    private static Optional<Cover> readAiff(FileChannel channel) throws IOException {
+        long fileSize = channel.size();
+        long pos = 12;
+        for (int i = 0; i < MAX_WAV_CHUNK_SCAN && pos + 8 <= fileSize; i++) {
+            byte[] header = readAt(channel, pos, 8);
+            if (header.length < 8) {
+                return Optional.empty();
+            }
+            String id = ascii(header, 0, 4);
+            long length = bigEndian32(header, 4) & 0xffffffffL;
+            long dataStart = pos + 8;
+            if (dataStart + length > fileSize) {
+                return Optional.empty();
+            }
+            if ("ID3 ".equalsIgnoreCase(id)) {
+                if (length < 10 || length > MAX_ID3_TAG_BYTES) {
+                    return Optional.empty();
+                }
+                return readId3Tag(readAt(channel, dataStart, (int) length), 0);
+            }
+            pos = dataStart + length + (length & 1);
+        }
+        return Optional.empty();
+    }
+
+    // ---------------------------------------------------------------- MP4 / M4A
+
+    private static Optional<Cover> readMp4(FileChannel channel) throws IOException {
+        long fileSize = channel.size();
+        long pos = 0;
+        while (pos + 8 <= fileSize) {
+            byte[] header = readAt(channel, pos, 16);
+            if (header.length < 8) {
+                return Optional.empty();
+            }
+            long atomSize = bigEndian32(header, 0) & 0xffffffffL;
+            int headerLength = 8;
+            if (atomSize == 1) {
+                if (header.length < 16) {
+                    return Optional.empty();
+                }
+                atomSize = ((long) bigEndian32(header, 8) << 32)
+                        | (bigEndian32(header, 12) & 0xffffffffL);
+                headerLength = 16;
+            } else if (atomSize == 0) {
+                atomSize = fileSize - pos;
+            }
+            if (atomSize < headerLength || pos + atomSize > fileSize) {
+                return Optional.empty();
+            }
+            String type = ascii(header, 4, 4);
+            if ("moov".equals(type)) {
+                long payloadSize = atomSize - headerLength;
+                if (payloadSize <= 0 || payloadSize > MAX_MP4_MOOV_BYTES) {
+                    return Optional.empty();
+                }
+                byte[] moov = readAt(channel, pos + headerLength, (int) payloadSize);
+                return scanMp4Atoms(moov, 0, moov.length, 0);
+            }
+            pos += atomSize;
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 递归扫描 ISO BMFF atom；覆盖 moov/udta/meta/ilst 下的 {@code covr -> data} 封面结构。
+     * 不解析音频头，避免 E-AC-3/AC-3 等音轨触发第三方库 noOfChannels 为空异常。
+     */
+    private static Optional<Cover> scanMp4Atoms(byte[] data, int start, int end, int depth) {
+        if (depth > 8 || start < 0 || end > data.length || start >= end) {
+            return Optional.empty();
+        }
+        int pos = start;
+        while (pos + 8 <= end) {
+            long size = bigEndian32(data, pos) & 0xffffffffL;
+            int headerLength = 8;
+            if (size == 1) {
+                if (pos + 16 > end) {
+                    return Optional.empty();
+                }
+                size = ((long) bigEndian32(data, pos + 8) << 32)
+                        | (bigEndian32(data, pos + 12) & 0xffffffffL);
+                headerLength = 16;
+            } else if (size == 0) {
+                size = end - pos;
+            }
+            if (size < headerLength || pos + size > end) {
+                return Optional.empty();
+            }
+            String type = ascii(data, pos + 4, 4);
+            int payloadStart = pos + headerLength;
+            int atomEnd = (int) (pos + size);
+            if ("covr".equals(type)) {
+                Optional<Cover> cover = parseMp4Covr(data, payloadStart, atomEnd);
+                if (cover.isPresent()) {
+                    return cover;
+                }
+            } else if ("meta".equals(type)) {
+                // FullBox：version/flags 4 字节之后才是 meta 的子 atom。
+                int childStart = payloadStart + 4;
+                if (childStart < atomEnd) {
+                    Optional<Cover> cover = scanMp4Atoms(data, childStart, atomEnd, depth + 1);
+                    if (cover.isPresent()) {
+                        return cover;
+                    }
+                }
+            } else if ("moov".equals(type) || "udta".equals(type)
+                    || "ilst".equals(type) || "trak".equals(type) || "mdia".equals(type)) {
+                Optional<Cover> cover = scanMp4Atoms(data, payloadStart, atomEnd, depth + 1);
+                if (cover.isPresent()) {
+                    return cover;
+                }
+            }
+            pos = atomEnd;
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<Cover> parseMp4Covr(byte[] data, int start, int end) {
+        int pos = start;
+        while (pos + 8 <= end) {
+            long size = bigEndian32(data, pos) & 0xffffffffL;
+            if (size < 8 || pos + size > end) {
+                return Optional.empty();
+            }
+            String type = ascii(data, pos + 4, 4);
+            int payloadStart = pos + 8;
+            int payloadLength = (int) size - 8;
+            if ("data".equals(type) && payloadLength > 8) {
+                int dataType = bigEndian32(data, payloadStart);
+                byte[] image = Arrays.copyOfRange(data, payloadStart + 8, pos + (int) size);
+                String mime = sniffMime(image);
+                if (mime == null) {
+                    mime = switch (dataType) {
+                        case 13 -> "image/jpeg";
+                        case 14 -> "image/png";
+                        case 27 -> "image/bmp";
+                        default -> null;
+                    };
+                }
+                Optional<Cover> cover = buildCover(image, mime);
+                if (cover.isPresent()) {
+                    return cover;
+                }
+            }
+            pos += (int) size;
+        }
+        return Optional.empty();
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static Optional<Cover> buildCover(byte[] data, String declaredMime) {
@@ -415,6 +595,53 @@ public final class EmbeddedCoverReader {
         return b != null && b.length >= 12
                 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
                 && b[8] == 'W' && b[9] == 'A' && b[10] == 'V' && b[11] == 'E';
+    }
+
+    private static boolean isAiff(byte[] b) {
+        return b != null && b.length >= 12
+                && b[0] == 'F' && b[1] == 'O' && b[2] == 'R' && b[3] == 'M'
+                && ((b[8] == 'A' && b[9] == 'I' && b[10] == 'F' && (b[11] == 'F' || b[11] == 'C')));
+    }
+
+    private static boolean isMp4(byte[] b) {
+        return b != null && b.length >= 8
+                && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p';
+    }
+
+    private static boolean isOgg(byte[] b) {
+        return b != null && b.length >= 4
+                && b[0] == 'O' && b[1] == 'g' && b[2] == 'g' && b[3] == 'S';
+    }
+
+    private static boolean isMatroska(byte[] b) {
+        return b != null && b.length >= 4
+                && (b[0] & 0xff) == 0x1A && (b[1] & 0xff) == 0x45
+                && (b[2] & 0xff) == 0xDF && (b[3] & 0xff) == 0xA3;
+    }
+
+    private static String extension(Path path) {
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 ? name.substring(dot) : "";
+    }
+
+    /** ASF/WMA 的 WM/Picture 结构较复杂，交给已支持该容器的 JAudiotagger 读取；结果仍受外层缓存保护。 */
+    private static Optional<Cover> readViaJAudioTagger(Path audioFile) {
+        try {
+            AudioFile audio = AudioFileIO.read(audioFile.toFile());
+            Tag tag = audio.getTag();
+            if (tag == null) {
+                return Optional.empty();
+            }
+            Artwork artwork = tag.getFirstArtwork();
+            if (artwork == null || artwork.getBinaryData() == null) {
+                return Optional.empty();
+            }
+            return buildCover(artwork.getBinaryData(), artwork.getMimeType());
+        } catch (Exception e) {
+            logger.debug("读取 ASF/WMA 内嵌封面失败 file={}: {}", audioFile, e.toString());
+            return Optional.empty();
+        }
     }
 
     /** ID3v2 标签总长度（含 10 字节文件头与可选页脚），用于一次性读出标签体。 */

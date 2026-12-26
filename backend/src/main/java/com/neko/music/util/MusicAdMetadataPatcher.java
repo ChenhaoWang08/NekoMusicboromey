@@ -5,6 +5,8 @@ import org.jaudiotagger.audio.AudioFileIO;
 import org.jaudiotagger.audio.exceptions.CannotReadException;
 import org.jaudiotagger.audio.exceptions.InvalidAudioFrameException;
 import org.jaudiotagger.audio.flac.metadatablock.MetadataBlockDataPicture;
+import org.jaudiotagger.audio.mp4.Mp4TagReader;
+import org.jaudiotagger.audio.mp4.Mp4TagWriter;
 import org.jaudiotagger.audio.wav.WavOptions;
 import org.jaudiotagger.audio.wav.WavSaveOptions;
 import org.jaudiotagger.tag.FieldKey;
@@ -16,30 +18,49 @@ import org.jaudiotagger.tag.images.Artwork;
 import org.jaudiotagger.tag.images.ArtworkFactory;
 import org.jaudiotagger.tag.id3.AbstractID3v2Tag;
 import org.jaudiotagger.tag.id3.AbstractID3v2Frame;
+import org.jaudiotagger.tag.id3.ID3v22Tag;
 import org.jaudiotagger.tag.id3.ID3v23Frame;
 import org.jaudiotagger.tag.id3.ID3v23Tag;
 import org.jaudiotagger.tag.id3.ID3v24Frame;
 import org.jaudiotagger.tag.id3.ID3v24Frames;
+import org.jaudiotagger.tag.id3.ID3v24Tag;
+import org.jaudiotagger.tag.id3.Id3SupportingTag;
 import org.jaudiotagger.tag.id3.framebody.FrameBodyCOMM;
 import org.jaudiotagger.tag.id3.framebody.FrameBodyTXXX;
 import org.jaudiotagger.tag.id3.framebody.FrameBodyTPUB;
 import org.jaudiotagger.tag.id3.framebody.FrameBodyUSLT;
 import org.jaudiotagger.tag.mp4.Mp4FieldKey;
 import org.jaudiotagger.tag.mp4.Mp4Tag;
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTag;
+import org.jaudiotagger.tag.vorbiscomment.VorbisCommentTagField;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 曲库音频标签写入：平台广告元数据 + 曲库元数据（标题/艺术家/专辑/歌词/封面）。
+ *
+ * <p>覆盖上传入口接受的所有音频容器：MP3 / FLAC / WAV / M4A（含 AC-3、E-AC-3 等
+ * 非 AAC 音轨）/ AAC / OGG / Opus / WMA / AIFF / APE / WavPack / MKA / WebM / CAF。
+ * 对没有标准嵌入标签的裸码流（AC-3、E-AC-3、DTS、TrueHD、MLP）直接跳过，
+ * 由曲库元数据和独立封面兜底，不把无法写入当作错误。</p>
  * <ul>
  * <li>评论 / 发行方 / 出版者：删除旧值后写入平台文案（整段替换，不拼接）</li>
  * <li>内嵌歌词：在已有歌词正文最上方插入 LRC 横幅；无内嵌歌词则仅写入横幅；已含同首行则跳过</li>
@@ -51,6 +72,7 @@ public final class MusicAdMetadataPatcher {
 
     private static final Logger logger = LoggerFactory.getLogger(MusicAdMetadataPatcher.class);
     private static final Object WAV_TAG_OPTIONS_LOCK = new Object();
+    private static final long FFMPEG_METADATA_TIMEOUT_SECONDS = 120L;
 
     public static final String COMMENT
             = "更多免费无损音乐就来Neko歌姬计划 https://music.nekocore.cn "
@@ -85,28 +107,33 @@ public final class MusicAdMetadataPatcher {
     public static void patch(Path audioPath) throws Exception {
         ensureUserWritable(audioPath);
 
-        String ext = extension(audioPath);
-        if (".wav".equals(ext) || ".wave".equals(ext)) {
-            patchWav(audioPath);
-            return;
-        }
-        if (".mp3".equals(ext)) {
-            try {
-                patchMp3(audioPath);
-            } catch (CannotReadException | InvalidAudioFrameException e) {
-                patchMp4(audioPath);
+        String format = formatOf(audioPath);
+        switch (format) {
+            case "wav" -> patchWav(audioPath);
+            case "mp3" -> {
+                try {
+                    patchMp3(audioPath);
+                } catch (CannotReadException | InvalidAudioFrameException e) {
+                    patchMp4(audioPath);
+                }
             }
-            return;
-        }
-        if (".flac".equals(ext)) {
-            try {
-                patchFlac(audioPath);
-            } catch (CannotReadException e) {
-                patchMp4(audioPath);
+            case "flac" -> {
+                try {
+                    patchFlac(audioPath);
+                } catch (CannotReadException e) {
+                    patchMp4(audioPath);
+                }
             }
-            return;
+            case "m4a" -> patchMp4(audioPath);
+            case "aiff", "wma" -> patchWithJTag(audioPath);
+            case "aac" -> patchAac(audioPath);
+            case "ape", "wv" -> patchApe(audioPath);
+            case "ogg", "opus", "mka", "webm", "caf" ->
+                    logger.debug("该格式由同步阶段统一写入元数据，跳过预写入: {}", audioPath);
+            case "ac3", "eac3", "dts", "thd", "mlp" ->
+                    logger.debug("裸音频码流不支持内嵌标签，使用曲库元数据与独立封面: {}", audioPath);
+            default -> logger.debug("音频格式不支持内嵌广告元数据: {}", audioPath);
         }
-        throw new IllegalArgumentException("不支持的扩展名: " + ext);
     }
 
     /** 曲库元数据快照；封面源仅为即将嵌入音频的临时文件，字段为空时保留音频内已有封面。 */
@@ -121,24 +148,24 @@ public final class MusicAdMetadataPatcher {
     public static void syncLibraryMetadata(Path audioPath, LibraryMetadata metadata) throws Exception {
         ensureUserWritable(audioPath);
 
-        String ext = extension(audioPath);
-        if (".wav".equals(ext) || ".wave".equals(ext)) {
-            withWavId3TagOptions(() -> {
+        String format = formatOf(audioPath);
+        switch (format) {
+            case "wav" -> withWavId3TagOptions(() -> {
                 syncTaggedAudio(audioPath, metadata, false);
                 return null;
             });
-            return;
+            case "flac" -> syncTaggedAudio(audioPath, metadata, true);
+            case "mp3", "aiff", "wma" -> syncTaggedAudio(audioPath, metadata, false);
+            case "m4a" -> syncMp4Audio(audioPath, metadata);
+            case "aac" -> syncAacAudio(audioPath, metadata);
+            case "ape", "wv" -> syncApeAudio(audioPath, metadata);
+            case "ogg", "opus" -> syncOggAudio(audioPath, metadata);
+            case "mka" -> syncMatroskaAudio(audioPath, metadata);
+            case "webm", "caf" -> syncFfmpegMetadataOnly(audioPath, metadata);
+            case "ac3", "eac3", "dts", "thd", "mlp" ->
+                    logger.debug("裸音频码流不支持内嵌标签，保留曲库元数据与独立封面: {}", audioPath);
+            default -> logger.debug("音频格式不支持内嵌标签，保留曲库元数据与独立封面: {}", audioPath);
         }
-        if (".flac".equals(ext)) {
-            syncTaggedAudio(audioPath, metadata, true);
-            return;
-        }
-        if (".mp3".equals(ext) || ".m4a".equals(ext) || ".mp4".equals(ext) || ".aac".equals(ext)
-                || ".ogg".equals(ext) || ".oga".equals(ext)) {
-            syncTaggedAudio(audioPath, metadata, false);
-            return;
-        }
-        throw new IllegalArgumentException("不支持的扩展名: " + ext);
     }
 
     /**
@@ -164,7 +191,8 @@ public final class MusicAdMetadataPatcher {
      */
     private static void applyAdTags(Tag tag) throws TagException {
         replaceComment(tag);
-        if (tag instanceof AbstractID3v2Tag id3) {
+        AbstractID3v2Tag id3 = unwrapId3(tag);
+        if (id3 != null) {
             replaceId3OrganizationAndPublisher(id3);
         } else if (tag instanceof FlacTag flac) {
             flac.setField("ORGANIZATION", ORGANIZATION);
@@ -172,6 +200,9 @@ public final class MusicAdMetadataPatcher {
         } else if (tag instanceof Mp4Tag mp4) {
             mp4.setField(Mp4FieldKey.LABEL, ORGANIZATION);
             mp4.setField(Mp4FieldKey.MM_PUBLISHER, PUBLISHER);
+        } else if (tag instanceof VorbisCommentTag vorbis) {
+            setCustomVorbisField(vorbis, "ORGANIZATION", ORGANIZATION);
+            setCustomVorbisField(vorbis, "PUBLISHER", PUBLISHER);
         }
     }
 
@@ -182,23 +213,36 @@ public final class MusicAdMetadataPatcher {
             throw new IOException("音频或封面文件不存在");
         }
         ensureUserWritable(audioPath);
-        if (isWav(audioPath)) {
-            withWavId3TagOptions(() -> {
+        String format = formatOf(audioPath);
+        switch (format) {
+            case "wav" -> withWavId3TagOptions(() -> {
                 AudioFile audio = AudioFileIO.read(audioPath.toFile());
                 setCoverArt(audio.getTagOrCreateAndSetDefault(), coverFile);
                 AudioFileIO.write(audio);
                 return null;
             });
-            return;
+            case "mp3", "flac", "aiff", "wma" -> {
+                AudioFile audio = AudioFileIO.read(audioPath.toFile());
+                setCoverArt(audio.getTagOrCreateAndSetDefault(), coverFile);
+                AudioFileIO.write(audio);
+            }
+            case "m4a" -> {
+                Mp4Tag tag = new Mp4TagReader().read(audioPath);
+                setCoverArt(tag, coverFile);
+                new Mp4TagWriter(audioPath.toString()).write(tag, audioPath);
+            }
+            case "aac" -> updateAacId3Tag(audioPath, null, coverFile, false);
+            case "ape", "wv" -> updateApeCover(audioPath, coverFile);
+            case "ogg", "opus" -> updateOggCover(audioPath, coverFile);
+            case "mka" -> embedMatroskaCover(audioPath, coverFile);
+            case "webm", "caf", "ac3", "eac3", "dts", "thd", "mlp" ->
+                    logger.debug("容器不支持内嵌封面，保留独立封面: {}", audioPath);
+            default -> logger.debug("音频格式不支持内嵌封面，保留独立封面: {}", audioPath);
         }
-        AudioFile audio = AudioFileIO.read(audioPath.toFile());
-        setCoverArt(audio.getTagOrCreateAndSetDefault(), coverFile);
-        AudioFileIO.write(audio);
     }
 
     private static boolean isWav(Path path) {
-        String ext = extension(path);
-        return ".wav".equals(ext) || ".wave".equals(ext);
+        return "wav".equals(formatOf(path));
     }
 
     @FunctionalInterface
@@ -268,14 +312,77 @@ public final class MusicAdMetadataPatcher {
         }
         byte[] imageData = Files.readAllBytes(coverFile);
         String mime = EmbeddedCoverReader.sniffMime(imageData);
-        if (tag instanceof FlacTag flac && "image/webp".equals(mime)) {
-            flac.deleteArtworkField();
-            flac.setField(new MetadataBlockDataPicture(imageData, 3, mime, "", 0, 0, 0, 0));
+        if ("image/webp".equals(mime)) {
+            if (tag instanceof FlacTag flac) {
+                flac.deleteArtworkField();
+                flac.setField(new MetadataBlockDataPicture(imageData, 3, mime, "", 0, 0, 0, 0));
+            } else {
+                // MP4/ASF/ID3 的封面字段不支持 WebP 时保留独立封面，不让整次元数据同步失败。
+                logger.debug("当前容器不支持内嵌 WebP 封面，保留独立封面: {}", coverFile);
+            }
+            return;
+        }
+        if (mime == null) {
+            logger.debug("无法识别封面格式，跳过内嵌封面: {}", coverFile);
             return;
         }
         Artwork artwork = ArtworkFactory.createArtworkFromFile(coverFile.toFile());
         tag.deleteArtworkField();
         tag.setField(artwork);
+    }
+
+    private static void patchWithJTag(Path path) throws Exception {
+        AudioFile audio = AudioFileIO.read(path.toFile());
+        Tag tag = audio.getTagOrCreateAndSetDefault();
+        applyId3AdMetadata(tag);
+        AudioFileIO.write(audio);
+    }
+
+    private static void patchAac(Path path) throws Exception {
+        updateAacId3Tag(path, null, null, true);
+    }
+
+    private static void patchApe(Path path) throws Exception {
+        ApeTag.Tag tag = ApeTag.read(path);
+        applyApeAdMetadata(tag);
+        ApeTag.write(path, tag);
+    }
+
+    private static void applyApeAdMetadata(ApeTag.Tag tag) {
+        tag.set("Comment", COMMENT);
+        tag.set("Organization", ORGANIZATION);
+        tag.set("Publisher", PUBLISHER);
+        String existing = tag.getFirst("Lyrics");
+        if (!hasBannerFirstLine(existing)) {
+            tag.set("Lyrics", mergeLyricsWithBanner(existing));
+        }
+    }
+
+    private static void syncApeAudio(Path path, LibraryMetadata metadata) throws Exception {
+        ApeTag.Tag tag = ApeTag.read(path);
+        applyApeAdMetadata(tag);
+        tag.set("Lyrics", mergeLyricsWithBanner(stripBannerLines(metadata.lyrics())));
+        setApeTextIfPresent(tag, "Title", metadata.title());
+        setApeTextIfPresent(tag, "Artist", metadata.artist());
+        setApeTextIfPresent(tag, "Album", metadata.album());
+        if (metadata.coverFile() != null) {
+            byte[] imageData = readCoverBytes(metadata.coverFile());
+            ApeTag.setCover(tag, imageData, EmbeddedCoverReader.sniffMime(imageData));
+        }
+        ApeTag.write(path, tag);
+    }
+
+    private static void setApeTextIfPresent(ApeTag.Tag tag, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            tag.set(key, value.trim());
+        }
+    }
+
+    private static void updateApeCover(Path path, Path coverFile) throws IOException {
+        byte[] imageData = readCoverBytes(coverFile);
+        ApeTag.Tag tag = ApeTag.read(path);
+        ApeTag.setCover(tag, imageData, EmbeddedCoverReader.sniffMime(imageData));
+        ApeTag.write(path, tag);
     }
 
     private static void patchMp3(Path path) throws Exception {
@@ -300,19 +407,21 @@ public final class MusicAdMetadataPatcher {
     }
 
     private static void patchMp4(Path path) throws Exception {
-        AudioFile audio = AudioFileIO.read(path.toFile());
-        Tag tag = audio.getTagOrCreateAndSetDefault();
-        if (!(tag instanceof Mp4Tag mp4)) {
-            replaceComment(tag);
-            prependEmbeddedLyrics(tag);
-            AudioFileIO.write(audio);
-            return;
-        }
-        mp4.setField(Mp4FieldKey.COMMENT, COMMENT);
+        Mp4Tag mp4 = new Mp4TagReader().read(path);
+        replaceComment(mp4);
         mp4.setField(Mp4FieldKey.LABEL, ORGANIZATION);
         mp4.setField(Mp4FieldKey.MM_PUBLISHER, PUBLISHER);
         prependMp4Lyrics(mp4);
-        AudioFileIO.write(audio);
+        new Mp4TagWriter(path.toString()).write(mp4, path);
+    }
+
+    private static void syncMp4Audio(Path path, LibraryMetadata metadata) throws Exception {
+        Mp4Tag mp4 = new Mp4TagReader().read(path);
+        applyAdTags(mp4);
+        replaceEmbeddedLyrics(mp4, metadata.lyrics());
+        setCoreTags(mp4, metadata);
+        setCoverArt(mp4, metadata.coverFile());
+        new Mp4TagWriter(path.toString()).write(mp4, path);
     }
 
     private static void patchWav(Path path) throws Exception {
@@ -380,7 +489,8 @@ public final class MusicAdMetadataPatcher {
 
     private static void applyId3AdMetadata(Tag tag) throws TagException {
         replaceComment(tag);
-        if (tag instanceof AbstractID3v2Tag id3) {
+        AbstractID3v2Tag id3 = unwrapId3(tag);
+        if (id3 != null) {
             replaceId3OrganizationAndPublisher(id3);
             prependId3Lyrics(id3);
         } else {
@@ -393,13 +503,16 @@ public final class MusicAdMetadataPatcher {
      */
     private static void replaceComment(Tag tag) throws TagException {
         tag.deleteField(FieldKey.COMMENT);
-        if (tag instanceof AbstractID3v2Tag id3) {
+        AbstractID3v2Tag id3 = unwrapId3(tag);
+        if (id3 != null) {
             stripId3Frames(id3, ID3v24Frames.FRAME_ID_COMMENT);
             AbstractID3v2Frame comm = newId3Frame(id3, ID3v24Frames.FRAME_ID_COMMENT);
             comm.setBody(new FrameBodyCOMM((byte) 3, "zho", "", COMMENT));
             id3.setFrame(comm);
         } else if (tag instanceof FlacTag flacTag) {
             flacTag.setField(FieldKey.COMMENT, COMMENT);
+        } else if (tag instanceof VorbisCommentTag vorbis) {
+            setCustomVorbisField(vorbis, "COMMENT", COMMENT);
         } else {
             tag.setField(FieldKey.COMMENT, COMMENT);
         }
@@ -538,6 +651,454 @@ public final class MusicAdMetadataPatcher {
         mp4.setField(Mp4FieldKey.LYRICS, mergeLyricsWithBanner(existing));
     }
 
+    // ------------------------------------------------------------------ AAC / ID3v2
+
+    /**
+     * 原始 AAC（ADTS）没有容器级标签，通用做法是在文件头写入 ID3v2；这里直接重写前缀标签，
+     * 避免 JAudiotagger 因不支持 {@code .aac} 扩展名而失败，同时支持封面 APIC。
+     */
+    private static void syncAacAudio(Path path, LibraryMetadata metadata) throws Exception {
+        updateAacId3Tag(path, metadata, metadata.coverFile(), false);
+    }
+
+    /**
+     * @param metadata 非空时写入曲库完整元数据；为空且 {@code adOnly=true} 时只写广告字段；
+     *                 两者都为空时只替换封面
+     */
+    private static void updateAacId3Tag(Path path, LibraryMetadata metadata, Path coverFile,
+                                        boolean adOnly) throws Exception {
+        int oldTagSize = 0;
+        ID3v24Tag existing = null;
+        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
+            byte[] header = readBytes(channel, 0, 10);
+            if (isId3Header(header)) {
+                int major = header[3] & 0xff;
+                int declared = syncSafe32(header, 6);
+                int footer = major == 4 && (header[5] & 0x10) != 0 ? 10 : 0;
+                long total = 10L + declared + footer;
+                if (declared > 0 && total <= channel.size() && total <= 64L * 1024 * 1024) {
+                    byte[] raw = readBytes(channel, 0, (int) total);
+                    AbstractID3v2Tag parsed = switch (major) {
+                        case 4 -> new ID3v24Tag(ByteBuffer.wrap(raw), path.toString());
+                        case 3 -> new ID3v23Tag(ByteBuffer.wrap(raw), path.toString());
+                        case 2 -> new ID3v22Tag(ByteBuffer.wrap(raw), path.toString());
+                        default -> null;
+                    };
+                    if (parsed != null) {
+                        existing = parsed instanceof ID3v24Tag v24 ? v24 : new ID3v24Tag(parsed);
+                        oldTagSize = (int) total;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // 已有 ID3v2 头损坏时按无标签处理，重新写一个干净的标签头
+            logger.debug("读取 AAC 已有 ID3v2 失败，将重建标签: {}", e.toString());
+            existing = null;
+            oldTagSize = 0;
+        }
+
+        ID3v24Tag tag = existing != null ? existing : new ID3v24Tag();
+        if (metadata != null) {
+            applyAdTags(tag);
+            replaceEmbeddedLyrics(tag, metadata.lyrics());
+            setCoreTags(tag, metadata);
+            setCoverArt(tag, coverFile);
+        } else if (adOnly) {
+            applyId3AdMetadata(tag);
+        } else {
+            setCoverArt(tag, coverFile);
+        }
+
+        ByteArrayOutputStream tagBytesOut = new ByteArrayOutputStream();
+        tag.write(tagBytesOut, oldTagSize);
+        byte[] tagBytes = tagBytesOut.toByteArray();
+
+        Path absolute = path.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path temp = Files.createTempFile(parent, "." + path.getFileName() + ".aac-", ".tmp");
+        try {
+            try (FileChannel input = FileChannel.open(absolute, StandardOpenOption.READ);
+                 FileChannel output = FileChannel.open(temp, StandardOpenOption.WRITE,
+                         StandardOpenOption.TRUNCATE_EXISTING)) {
+                writeFully(output, ByteBuffer.wrap(tagBytes));
+                long size = input.size();
+                long pos = oldTagSize;
+                while (pos < size) {
+                    long transferred = input.transferTo(pos, Math.min(1 << 20, size - pos), output);
+                    if (transferred <= 0) {
+                        break;
+                    }
+                    pos += transferred;
+                }
+            }
+            moveAtomic(temp, absolute);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    // ------------------------------------------------------------------ OGG / Opus
+
+    private static void syncOggAudio(Path path, LibraryMetadata metadata) throws Exception {
+        OggComment.Comments comments;
+        try {
+            comments = OggComment.read(path);
+        } catch (IOException e) {
+            logger.debug("读取 Ogg 注释失败，将重建注释: {}", e.toString());
+            comments = OggComment.Comments.empty();
+        }
+        comments.set("COMMENT", COMMENT);
+        comments.set("ORGANIZATION", ORGANIZATION);
+        comments.set("PUBLISHER", PUBLISHER);
+        setOggTextIfPresent(comments, "TITLE", metadata.title());
+        setOggTextIfPresent(comments, "ARTIST", metadata.artist());
+        setOggTextIfPresent(comments, "ALBUM", metadata.album());
+        comments.set("LYRICS", mergeLyricsWithBanner(stripBannerLines(metadata.lyrics())));
+        if (metadata.coverFile() != null) {
+            replaceOggPicture(comments, readCoverBytes(metadata.coverFile()));
+        }
+        writeOggCommentsWithFfmpeg(path, comments);
+    }
+
+    private static void updateOggCover(Path path, Path coverFile) throws Exception {
+        OggComment.Comments comments;
+        try {
+            comments = OggComment.read(path);
+        } catch (IOException e) {
+            comments = OggComment.Comments.empty();
+        }
+        replaceOggPicture(comments, readCoverBytes(coverFile));
+        writeOggCommentsWithFfmpeg(path, comments);
+    }
+
+    private static void replaceOggPicture(OggComment.Comments comments, byte[] imageData) throws IOException {
+        String mime = EmbeddedCoverReader.sniffMime(imageData);
+        if (mime == null) {
+            logger.debug("无法识别 Ogg 封面格式，保留原有标签");
+            return;
+        }
+        String encoded = OggComment.encodePictureBlock(imageData, mime);
+        comments.remove("METADATA_BLOCK_PICTURE");
+        comments.remove("COVERART");
+        comments.remove("COVERARTMIME");
+        if (encoded != null) {
+            comments.add("METADATA_BLOCK_PICTURE", encoded);
+        }
+    }
+
+    private static void setOggTextIfPresent(OggComment.Comments comments, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            comments.set(key, value.trim());
+        }
+    }
+
+    private static void writeOggCommentsWithFfmpeg(Path path, OggComment.Comments comments) throws Exception {
+        Path absolute = path.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path metadataFile = Files.createTempFile(parent, ".neko-ogg-meta-", ".txt");
+        Path output = Files.createTempFile(parent, "." + path.getFileName() + ".ogg-",
+                suffixOf(path));
+        try {
+            StringBuilder meta = new StringBuilder(";FFMETADATA1\n");
+            for (OggComment.Entry entry : comments.entries()) {
+                if (entry.key().isBlank()) {
+                    continue;
+                }
+                meta.append(entry.key()).append('=')
+                        .append(escapeFfMetadataValue(entry.value())).append('\n');
+            }
+            Files.writeString(metadataFile, meta.toString(), StandardCharsets.UTF_8);
+            runFfmpeg(List.of(
+                    requireFfmpeg(),
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", absolute.toString(),
+                    "-i", metadataFile.toString(),
+                    "-map", "0:a:0",
+                    "-map_metadata:s:a:0", "1",
+                    "-c:a", "copy",
+                    output.toString()));
+            moveAtomic(output, absolute);
+        } finally {
+            Files.deleteIfExists(metadataFile);
+            Files.deleteIfExists(output);
+        }
+    }
+
+    // ------------------------------------------------------------------ Matroska / WebM / CAF
+
+    private static void syncMatroskaAudio(Path path, LibraryMetadata metadata) throws Exception {
+        Path absolute = path.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path output = Files.createTempFile(parent, "." + path.getFileName() + ".mka-", suffixOf(path));
+        Path existingCoverTemp = null;
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(requireFfmpeg());
+            cmd.addAll(List.of("-y", "-hide_banner", "-loglevel", "error", "-i", absolute.toString()));
+            Path coverFile = metadata.coverFile();
+            if (coverFile == null) {
+                // Matroska 附件在重封装时不会保持 attached_pic 语义；先读出已有封面，
+                // 再通过 -attach 重新挂回，避免只改歌词时丢失封面或把它变成普通视频轨。
+                var existingCover = MatroskaAttachment.readCover(absolute);
+                if (existingCover.isPresent()) {
+                    existingCoverTemp = Files.createTempFile(parent, ".neko-mka-cover-", ".img");
+                    Files.write(existingCoverTemp, existingCover.get().data());
+                    coverFile = existingCoverTemp;
+                }
+            }
+            if (coverFile != null) {
+                byte[] imageData = readCoverBytes(coverFile);
+                String mime = EmbeddedCoverReader.sniffMime(imageData);
+                String extension = switch (mime == null ? "" : mime) {
+                    case "image/png" -> ".png";
+                    case "image/gif" -> ".gif";
+                    case "image/bmp" -> ".bmp";
+                    case "image/webp" -> ".webp";
+                    default -> ".jpg";
+                };
+                cmd.addAll(List.of(
+                        "-map", "0:a",
+                        "-map_metadata", "0",
+                        "-c", "copy",
+                        "-attach", coverFile.toAbsolutePath().toString(),
+                        "-metadata:s:t", "mimetype=" + (mime == null ? "image/jpeg" : mime),
+                        "-metadata:s:t", "filename=cover" + extension));
+            } else {
+                cmd.addAll(List.of(
+                        "-map", "0:a",
+                        "-map_metadata", "0",
+                        "-c", "copy"));
+            }
+            addCliMetadata(cmd, metadata);
+            cmd.add(output.toString());
+            runFfmpeg(cmd);
+            moveAtomic(output, absolute);
+        } finally {
+            if (existingCoverTemp != null) {
+                Files.deleteIfExists(existingCoverTemp);
+            }
+            Files.deleteIfExists(output);
+        }
+    }
+
+    private static void embedMatroskaCover(Path path, Path coverFile) throws Exception {
+        Path absolute = path.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path output = Files.createTempFile(parent, "." + path.getFileName() + ".mka-", suffixOf(path));
+        try {
+            byte[] imageData = readCoverBytes(coverFile);
+            String mime = EmbeddedCoverReader.sniffMime(imageData);
+            String extension = switch (mime == null ? "" : mime) {
+                case "image/png" -> ".png";
+                case "image/gif" -> ".gif";
+                case "image/bmp" -> ".bmp";
+                case "image/webp" -> ".webp";
+                default -> ".jpg";
+            };
+            runFfmpeg(List.of(
+                    requireFfmpeg(),
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", absolute.toString(),
+                    "-map", "0:a",
+                    "-map_metadata", "0",
+                    "-c", "copy",
+                    "-attach", coverFile.toAbsolutePath().toString(),
+                    "-metadata:s:t", "mimetype=" + (mime == null ? "image/jpeg" : mime),
+                    "-metadata:s:t", "filename=cover" + extension,
+                    output.toString()));
+            moveAtomic(output, absolute);
+        } finally {
+            Files.deleteIfExists(output);
+        }
+    }
+
+    private static void syncFfmpegMetadataOnly(Path path, LibraryMetadata metadata) throws Exception {
+        Path absolute = path.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path output = Files.createTempFile(parent, "." + path.getFileName() + ".meta-", suffixOf(path));
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add(requireFfmpeg());
+            cmd.addAll(List.of(
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", absolute.toString(),
+                    "-map", "0:a",
+                    "-map_metadata", "0",
+                    "-c", "copy"));
+            addCliMetadata(cmd, metadata);
+            cmd.add(output.toString());
+            runFfmpeg(cmd);
+            moveAtomic(output, absolute);
+        } finally {
+            Files.deleteIfExists(output);
+        }
+    }
+
+    private static void addCliMetadata(List<String> cmd, LibraryMetadata metadata) {
+        addCliMetadataIfPresent(cmd, "title", metadata.title());
+        addCliMetadataIfPresent(cmd, "artist", metadata.artist());
+        addCliMetadataIfPresent(cmd, "album", metadata.album());
+        cmd.addAll(List.of(
+                "-metadata", "comment=" + COMMENT,
+                "-metadata", "organization=" + ORGANIZATION,
+                "-metadata", "publisher=" + PUBLISHER,
+                "-metadata", "lyrics=" + mergeLyricsWithBanner(stripBannerLines(metadata.lyrics()))));
+    }
+
+    private static void addCliMetadataIfPresent(List<String> cmd, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            cmd.add("-metadata");
+            cmd.add(key + "=" + value.trim());
+        }
+    }
+
+    // ------------------------------------------------------------------ 通用 FFmpeg / 文件辅助
+
+    private static void runFfmpeg(List<String> command) throws IOException {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (InputStream in = process.getInputStream()) {
+                in.transferTo(output);
+            } catch (IOException ignored) {
+                // 进程被终止时管道会关闭，退出码和错误由下方统一处理。
+            }
+        });
+        try {
+            if (!process.waitFor(FFMPEG_METADATA_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IOException("FFmpeg 元数据写入超时");
+            }
+            reader.join(1_000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+            throw new IOException("FFmpeg 元数据写入被中断", e);
+        }
+        if (process.exitValue() != 0) {
+            String detail = output.toString(StandardCharsets.UTF_8).trim();
+            throw new IOException("FFmpeg 元数据写入失败（退出码 " + process.exitValue() + "）"
+                    + (detail.isBlank() ? "" : ": " + detail));
+        }
+    }
+
+    private static String requireFfmpeg() throws IOException {
+        return AudioMediaProbe.resolveFfmpeg();
+    }
+
+    private static byte[] readCoverBytes(Path coverFile) throws IOException {
+        if (coverFile == null || !Files.isRegularFile(coverFile)) {
+            throw new IOException("封面文件不存在: " + coverFile);
+        }
+        return Files.readAllBytes(coverFile);
+    }
+
+    private static String escapeFfMetadataValue(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(value.length() + 16);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '=' -> out.append("\\=");
+                case ';' -> out.append("\\;");
+                case '#' -> out.append("\\#");
+                case '\r' -> {
+                    // 统一规范为 \n
+                }
+                case '\n' -> out.append("\\\n");
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static String suffixOf(Path path) {
+        String ext = extension(path);
+        return ext.isEmpty() ? ".tmp" : ext;
+    }
+
+    private static void moveAtomic(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static byte[] readBytes(FileChannel channel, long position, int length) throws IOException {
+        if (length <= 0) {
+            return new byte[0];
+        }
+        ByteBuffer buffer = ByteBuffer.allocate(length);
+        long pos = position;
+        while (buffer.hasRemaining()) {
+            int read = channel.read(buffer, pos);
+            if (read < 0) {
+                break;
+            }
+            pos += read;
+        }
+        return buffer.position() == length ? buffer.array()
+                : java.util.Arrays.copyOf(buffer.array(), buffer.position());
+    }
+
+    private static void writeFully(FileChannel channel, ByteBuffer buffer) throws IOException {
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+    }
+
+    private static boolean isId3Header(byte[] header) {
+        return header != null && header.length >= 10
+                && header[0] == 'I' && header[1] == 'D' && header[2] == '3'
+                && (header[3] & 0xff) >= 2 && (header[3] & 0xff) <= 4;
+    }
+
+    private static int syncSafe32(byte[] data, int offset) {
+        return ((data[offset] & 0x7f) << 21)
+                | ((data[offset + 1] & 0x7f) << 14)
+                | ((data[offset + 2] & 0x7f) << 7)
+                | (data[offset + 3] & 0x7f);
+    }
+
+    private static AbstractID3v2Tag unwrapId3(Tag tag) {
+        if (tag instanceof AbstractID3v2Tag id3) {
+            return id3;
+        }
+        if (tag instanceof Id3SupportingTag supporting) {
+            return supporting.getID3Tag();
+        }
+        return null;
+    }
+
+    private static void setCustomVorbisField(VorbisCommentTag tag, String key, String value) {
+        try {
+            tag.deleteField(key);
+            tag.deleteField(key.toUpperCase(Locale.ROOT));
+            tag.setField(new VorbisCommentTagField(key, value));
+        } catch (Exception e) {
+            logger.debug("写入 Vorbis 字段失败 key={}: {}", key, e.toString());
+        }
+    }
+
+    private static String formatOf(Path path) {
+        String ext = extension(path);
+        return switch (ext) {
+            case ".wave" -> "wav";
+            case ".mp4", ".m4b", ".m4p", ".m4a", ".alac" -> "m4a";
+            case ".ogg", ".oga" -> "ogg";
+            case ".aif", ".aiff", ".aifc" -> "aiff";
+            case ".wma", ".asf" -> "wma";
+            case ".mka", ".mkv" -> "mka";
+            case ".ec3" -> "eac3";
+            case ".truehd" -> "thd";
+            default -> ext.startsWith(".") ? ext.substring(1) : ext;
+        };
+    }
+
     /**
      * 无旧歌词 → 仅横幅；有旧歌词 → 横幅 + 原正文（原样保留）。
      */
@@ -616,6 +1177,11 @@ public final class MusicAdMetadataPatcher {
         String configured = System.getenv("FFMPEG_PATH");
         if (configured != null && !configured.isBlank() && Files.isExecutable(Path.of(configured))) {
             return configured;
+        }
+        try {
+            return AudioMediaProbe.resolveFfmpeg();
+        } catch (Exception ignored) {
+            // 继续尝试系统常见路径
         }
         for (String name : List.of("ffmpeg", "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg")) {
             Path p = Path.of(name);

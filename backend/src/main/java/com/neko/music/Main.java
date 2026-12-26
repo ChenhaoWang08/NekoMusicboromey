@@ -76,6 +76,12 @@ public class Main {
 
     /** 源站压缩默认关闭，传输压缩统一交给 CDN。 */
     private static final boolean SOURCE_COMPRESSION_ENABLED = false;
+    /**
+     * HTTP 连接空闲超时。Jetty 默认 30 秒会在 SSE 收尾与连接回收竞态时输出
+     * {@code Idle timeout expired: 30000/30000 ms}；SSE 自身仍有 15 秒心跳，
+     * 这里留出足够余量并继续回收真正空闲的 keep-alive 连接。
+     */
+    private static final long HTTP_CONNECTION_IDLE_TIMEOUT_MS = 120_000L;
 
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final Gson gson = new Gson();
@@ -304,6 +310,7 @@ public class Main {
         server.setErrorHandler(new SanitizedErrorHandler());
         ServerConnector connector = new ServerConnector(server);
         connector.setPort(configManager.getPort());
+        connector.setIdleTimeout(HTTP_CONNECTION_IDLE_TIMEOUT_MS);
         // 关闭带版本号的 Server / X-Powered-By 响应头，避免泄露实现版本（版本名由 SecurityHeadersFilter 覆盖）
         HttpConnectionFactory httpConnectionFactory = connector.getConnectionFactory(HttpConnectionFactory.class);
         if (httpConnectionFactory != null) {

@@ -42,11 +42,6 @@ java --enable-native-access=ALL-UNNAMED -cp "backend/target/test-classes:$cp_sea
 
 ## 合并前
 
-1. [独立 API 文档补丁](NekoMusicDocs.patch) 已在 NekoMusicDocs 的 e91ff69 上用 git apply --check 核对。此次没有向该独立仓库提交远程分支。维护者可在主仓库根目录执行下列命令，再从文档仓库提交独立 PR。不要提交无关子模块指针。
+1. [配套 API 文档 PR #4](https://github.com/FantasyNetworkCN/NekoMusicDocs/pull/4) 基于 e91ff69，已单独提交。请协调服务端上线和文档发布，避免提交无关子模块指针。
 2. 用预发 MySQL 核对分组排序、查询计划、热门词响应时间和并发连接数，重点检查 LIKE 包含查询、三秒查询超时和歌词批量读取。只有上线前后同环境测量才能确认速度变化。
 3. 桌面及手机各检查 RYD、Rager Dream、520、5:20、周、歌词片段。检查组合输入、取消、连续切换、失败重试、折叠与展开、下一首、禁播、收藏和下载。上线前比较匿名用户与有播放豁免权限的用户。
-
-```sh
-git -C Neko歌姬计划文档 apply --check ../docs/search-review/NekoMusicDocs.patch
-git -C Neko歌姬计划文档 apply ../docs/search-review/NekoMusicDocs.patch
-```

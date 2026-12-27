@@ -26,9 +26,9 @@ class MusicQualityServiceTest {
 
     @Test
     void publicUrlKeepsFileNameForDerivedAudio() {
-        String derived = MusicAssetLocator.derivedDir(36692).resolve("vocals-v1.mp3").toString();
+        String derived = MusicAssetLocator.derivedDir(36692).resolve("vocals-v4.wav").toString();
 
-        assertEquals("/media/music/36692/vocals-v1.mp3",
+        assertEquals("/media/music/36692/vocals-v4.wav",
                 MusicQualityService.publicUrl(36692, derived));
     }
 

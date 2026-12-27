@@ -1,10 +1,10 @@
-"""按片选择短上下文重估主唱，复用 V3 推理和分轨协议。"""
+"""Harmony V4：按片选择短上下文重估主唱，复用常驻推理与分轨协议。"""
 import sys
 
 import numpy as np
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
-import harmony_v3 as v3
+import engine as base
 from models import RATE, separate
 
 STEP = 4 * RATE
@@ -77,7 +77,7 @@ def correction(old, alt):
     return fade[:, None] * (blended - old)
 
 
-class AdaptiveEngine(v3.Engine):
+class AdaptiveEngine(base.Engine):
     revision = 'harmony-v4-r2'
     degraded = False
     limit = 0
@@ -98,8 +98,8 @@ class AdaptiveEngine(v3.Engine):
     def combine(self, x, lead, aux):
         if not self.limit:
             return super().combine(x, lead, aux)
-        baseline = v3.recover(x, lead, aux)
-        voice = v3.restore_chorus(x, baseline, aux)
+        baseline = base.recover(x, lead, aux)
+        voice = base.restore_chorus(x, baseline, aux)
         ends = candidates(voice, voice - baseline, self.origin, self.left, self.right)
 
         def rank(end):
@@ -127,4 +127,4 @@ class AdaptiveEngine(v3.Engine):
 
 
 if __name__ == '__main__':
-    v3.main(AdaptiveEngine)
+    base.main(AdaptiveEngine)

@@ -37,7 +37,7 @@ import java.util.function.Predicate;
  * <p>返回 JSON {@code {"success":true,"data":{"url":"/media/music/..."}}}，由播放器 / 下载逻辑再取。</p>
  *
  * <p>{@code separate=1} 时仅限 VIP，成功响应改为纯文本两行：第一行人声媒体，第二行伴奏媒体。</p>
- * <p>{@code /{id}/stream?separate=1} 使用 SSE 推送队列进度与逐片、最终媒体地址。</p>
+ * <p>{@code /{id}/stream?separate=1} 使用 SSE 推送分离进度与逐片、最终媒体地址。</p>
  *
  * <p>本接口是「有服务端成本」的只读接口：每次调用都会触发音质解析（可能转码）。返回的
  * {@code /media/music/...} 是固定地址，由 CDN 共享缓存，本接口不改变媒体缓存语义。</p>
@@ -148,10 +148,6 @@ public class MusicFileHandler extends ApiServlet {
             job = dependencies.separationJobSubmitter().submit(musicId);
         } catch (MusicSeparationService.SourceMissingException e) {
             sendErrorResponse(response, HttpServletResponse.SC_NOT_FOUND, "music.file_missing");
-            return;
-        } catch (MusicSeparationService.BusyException e) {
-            sendErrorResponse(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-                    "music.separation.busy");
             return;
         } catch (IOException e) {
             logger.error("提交人声伴奏分离流任务失败 musicId={}", musicId, e);
@@ -279,11 +275,6 @@ public class MusicFileHandler extends ApiServlet {
             result = dependencies.separationProvider().separate(musicId);
         } catch (MusicSeparationService.SourceMissingException e) {
             sendErrorResponse(response, HttpServletResponse.SC_NOT_FOUND, "music.file_missing");
-            return;
-        } catch (MusicSeparationService.BusyException e) {
-            logger.warn("人声伴奏分离队列繁忙 musicId={}: {}", musicId, e.getMessage());
-            sendErrorResponse(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-                    "music.separation.busy");
             return;
         } catch (MusicSeparationService.UnavailableException e) {
             logger.error("人声伴奏分离服务不可用 musicId={}", musicId, e);

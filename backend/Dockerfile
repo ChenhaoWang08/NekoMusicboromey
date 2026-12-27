@@ -18,6 +18,27 @@ RUN npm run build -- --outDir /site
 
 
 # =========================
+# Harmony V4 推理环境
+# =========================
+FROM python:3.12-slim-bookworm AS separation
+
+ENV TORCH_HOME=/opt/neko/torch-cache \
+    HF_HOME=/opt/neko/hf-cache
+
+RUN python -m venv /opt/neko/venv \
+    && /opt/neko/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/neko/venv/bin/pip install --no-cache-dir \
+        --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.6.0+cpu torchaudio==2.6.0+cpu \
+    && /opt/neko/venv/bin/pip install --no-cache-dir \
+        demucs==4.0.1 soundfile==0.14.0 numpy==2.5.5 scipy==1.18.1 \
+        audio-separator==0.49.2 rotary-embedding-torch==0.6.5 \
+        PyYAML==6.0.5 einops==0.8.2 \
+    && /opt/neko/venv/bin/python -c \
+        "from demucs.pretrained import get_model; get_model('htdemucs')"
+
+
+# =========================
 # Rust 声纹引擎构建阶段
 # =========================
 FROM rust:1.100-bookworm AS recognition
@@ -87,34 +108,34 @@ FROM debian:13-slim
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libstdc++6 python3 python3-venv \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 libsndfile1 libstdc++6 python3 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=jdk /opt/java /opt/java
 COPY --from=builder /build/target/backend-1.0-SNAPSHOT.jar /opt/neko/backend.jar
+COPY --from=builder /build/src/main/resources/python/harmony_v4 /opt/neko/harmony_v4
+COPY --from=separation /usr/local /opt/neko/python312
+COPY --from=separation /opt/neko/venv /opt/neko/venv
+COPY --from=separation /opt/neko/torch-cache /opt/neko/torch-cache
 COPY backend/docker-entrypoint.sh /usr/local/bin/neko-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/neko-entrypoint.sh
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/neko-entrypoint.sh; \
+    sed -i 's#^home = .*#home = /opt/neko/python312/bin#' /opt/neko/venv/pyvenv.cfg; \
+    ln -sfn /opt/neko/python312/bin/python3.12 /opt/neko/venv/bin/python; \
+    ln -sfn python /opt/neko/venv/bin/python3; \
+    ln -sfn python /opt/neko/venv/bin/python3.12; \
+    grep -IlZ '^#!.*python' /opt/neko/venv/bin/* | xargs -0 -r sed -i '1s|^#!.*|#!/opt/neko/venv/bin/python|'; \
+    mkdir -p /opt/neko/harmony_v4/weights; \
+    chmod a-w /opt/neko/harmony_v4/*.py
 
-# 人声 / 伴奏分离运行时：CUDA 版 PyTorch 在容器获得 GPU 时优先使用 GPU，
-# 无可用 CUDA 时 Demucs 自动回退 CPU。
-RUN python3 -m venv /opt/demucs \
-    && /opt/demucs/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/demucs/bin/pip install --no-cache-dir \
-        --index-url https://download.pytorch.org/whl/cu130 torch torchaudio \
-    && /opt/demucs/bin/pip install --no-cache-dir demucs==4.1.0 soundfile==0.14.0
-
-ENV PATH="/opt/demucs/bin:${PATH}" \
-    HF_HOME=/opt/demucs-cache \
-    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-
-# 模型预取到镜像内，避免首次 VIP 请求还承担模型下载时间。
-RUN /opt/demucs/bin/python -c "from demucs.pretrained import get_model; get_model('htdemucs')"
-ENV HF_HUB_OFFLINE=1
+ENV PATH="/opt/neko/venv/bin:/opt/java/bin:${PATH}" \
+    TORCH_HOME=/opt/neko/torch-cache \
+    HF_HOME=/opt/neko/hf-cache \
+    HF_HUB_OFFLINE=1
 
 EXPOSE 65535
 
 ENV JAVA_HOME=/opt/java \
-    PATH=/opt/java/bin:${PATH} \
     LANG=C.UTF-8 \
     LANGUAGE=C.UTF-8 \
     LC_ALL=C.UTF-8

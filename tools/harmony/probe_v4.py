@@ -12,7 +12,7 @@ from verify_v4 import verify, require
 
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] /
-                           'backend/src/main/resources/python/harmony_v3'))
+                           'backend/src/main/resources/python/harmony_v4'))
     import scipy.signal
     import scipy.ndimage
     # 不导入线上模型，也不允许回退到网络下载。
@@ -28,13 +28,13 @@ def main():
         t = np.arange(90 * rate + 37, dtype=np.int32)
         pcm = np.column_stack((t % 997 - 498, t % 733 - 366)).astype('f') / 2048
         sf.write(src, pcm, rate, subtype='FLOAT')
-        with patch.object(v4.v3.models, 'separate', side_effect=lambda x, net: x * .75), \
-             patch.object(v4.v3.models, 'selective', side_effect=lambda x, *args: (x, None)), \
-             patch.object(v4.v3, 'recover', side_effect=lambda x, lead, aux: lead), \
-             patch.object(v4.v3, 'restore_chorus', side_effect=lambda x, lead, aux: lead.copy()), \
+        with patch.object(v4.base.models, 'separate', side_effect=lambda x, net: x * .75), \
+             patch.object(v4.base.models, 'selective', side_effect=lambda x, *args: (x, None)), \
+             patch.object(v4.base, 'recover', side_effect=lambda x, lead, aux: lead), \
+             patch.object(v4.base, 'restore_chorus', side_effect=lambda x, lead, aux: lead.copy()), \
              patch.object(v4, 'separate', side_effect=lambda x, net: x * .625), \
-             patch.object(v4.v3, 'emit') as events:
-            v4.v3.run(dict(input=src, outputDir=tmp, chunkSeconds=45), engine)
+             patch.object(v4.base, 'emit') as events:
+            v4.base.run(dict(input=src, outputDir=tmp, chunkSeconds=45), engine)
         require(engine.used == 3 and events.call_args.kwargs ==
                 dict(event='done', totalChunks=3, degraded=False), '复算次数或状态错误')
         for stem in ('vocals', 'accompaniment'):

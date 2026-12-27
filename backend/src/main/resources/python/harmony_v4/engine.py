@@ -1,4 +1,4 @@
-"""复用现有分轨协议的本地常驻进程。"""
+"""Harmony V4 的常驻推理进程与分片协议。"""
 import argparse
 import json
 import os
@@ -92,7 +92,7 @@ def run(job, engine):
         revision = getattr(engine, 'revision', None)
         meta = {'revision': revision} if revision else {}
         emit(event='start', totalChunks=count, sampleRate=RATE, device='cpu', **meta,
-             fp16=False, chunkSeconds=size/RATE)
+             chunkSeconds=size/RATE)
         with sf.SoundFile(folder/'vocals.wav', **opts) as v, sf.SoundFile(folder/'accompaniment.wav', **opts) as a:
             for index, (start, voice, other) in enumerate(windows(src, engine, size)):
                 names = {}
@@ -111,16 +111,19 @@ def run(job, engine):
     emit(event='done', totalChunks=count, **status)
 
 
-def main(engine_class=Engine):
+def main(engine_class=Engine, weights_dir=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--daemon', action='store_true', required=True)
     parser.add_argument('--model')
-    parser.add_argument('--fp16', action='store_true')
-    parser.parse_args()
+    parser.add_argument('--weights-dir')
+    args = parser.parse_args()
     os.umask(0o077)
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
-    engine = engine_class(Path(__file__).resolve().parent/'weights')
+    directory = (Path(weights_dir or args.weights_dir).resolve()
+                 if (weights_dir or args.weights_dir)
+                 else Path(__file__).resolve().parent/'weights')
+    engine = engine_class(directory)
     for line in sys.stdin:
         try:
             job = json.loads(line)

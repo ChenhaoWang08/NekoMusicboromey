@@ -59,7 +59,7 @@ class MusicFileHandlerSeparationTest {
         assertEquals(200, result.status());
         assertEquals("text/plain;charset=UTF-8", result.contentType());
         assertEquals("private, no-store", result.headers().get("cache-control"));
-        assertEquals("/media/music/7/vocals-v1.mp3\n/media/music/7/accompaniment-v1.mp3\n",
+        assertEquals("/media/music/7/vocals-v4.wav\n/media/music/7/accompaniment-v4.wav\n",
                 result.body());
         assertTrue(separationCalled.get());
     }
@@ -126,8 +126,8 @@ class MusicFileHandlerSeparationTest {
                 id -> {
                     separationCalled.set(true);
                     return new MusicSeparationService.Result(
-                            Path.of("/tmp/vocals-v1.mp3"),
-                            Path.of("/tmp/accompaniment-v1.mp3"));
+                            Path.of("/tmp/vocals-v4.wav"),
+                            Path.of("/tmp/accompaniment-v4.wav"));
                 },
                 id -> {
                     throw new UnsupportedOperationException("stream path not used");

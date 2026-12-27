@@ -8,9 +8,9 @@ import com.neko.music.util.MusicAssetLocator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayInputStream;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -21,67 +21,69 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * 人声 / 伴奏分离任务管理器。
+ * Harmony V4 人声 / 伴奏分离任务管理器。
  *
- * <p>GPU 工作进程数有限，HTTP 请求不直接占用模型：请求先进入有界队列，SSE 订阅任务事件，
- * 每完成一个分片就提供两条可播放媒体 URL。整首完成后合并成完整音轨，后续请求直接复用缓存。</p>
+ * <p>所有有效 VIP 请求默认立即并行启动独立常驻 worker，不再受固定工作线程数限制。
+ * 仅在当前可用内存不足以容纳下一个 4 GiB 工作集时才短暂进入内存队列，并在内存释放后
+ * 自动继续。任务完成前通过事件流提供逐片与最终媒体地址，完整结果写入版本化缓存。</p>
  */
 public final class MusicSeparationService {
-    // 由已有 JVM 工作脚本参数选择引擎，按编码隔离缓存。
-    private static final String CHUNK_VERSION = workerVersion(System.getProperty("neko.separation.worker", ""));
-    private static final boolean HARMONY = !"v1".equals(CHUNK_VERSION);
-
-    private static final boolean V4 = "v4".equals(CHUNK_VERSION);
+    private static final String CHUNK_VERSION = "v4";
     private static final String REVISION = "harmony-v4-r2";
-    private static final ConcurrentLinkedDeque<PersistentWorker> IDLE = new ConcurrentLinkedDeque<>();
+    private static final String EXTENSION = ".wav";
+    private static final String MODEL = "htdemucs";
+    private static final double CHUNK_SECONDS = 45.0;
+    private static final int MAX_IDLE_WORKERS = 1;
+    private static final long PROCESS_TIMEOUT_MINUTES = 30;
+    private static final long MEMORY_RETRY_MILLIS = 1000L;
 
-    static String workerVersion(String script) {
-        Path path = Path.of(script);
-        if (path.endsWith("harmony_v4.py")) return "v4";
-        return path.endsWith("harmony_v3.py") ? "v3" : "v1";
-    }
-
-    private static final String EXTENSION = HARMONY ? ".wav" : ".mp3";
     public static final String VOCALS_FILE = "vocals-" + CHUNK_VERSION + EXTENSION;
     public static final String ACCOMPANIMENT_FILE = "accompaniment-" + CHUNK_VERSION + EXTENSION;
 
     private static final Logger logger = LoggerFactory.getLogger(MusicSeparationService.class);
-    private static final String MODEL = "htdemucs";
-    private static final int MP3_BITRATE_KBPS = 320;
-    private static final double CHUNK_SECONDS = HARMONY ? 45.0 : 30.0;
-    private static final double CONTEXT_SECONDS = 1.0;
-    private static final int DEFAULT_WORKERS = 3;
-    private static final int QUEUE_CAPACITY = 64;
-    private static final long PROCESS_TIMEOUT_MINUTES = 30;
-    private static final long COMPLETED_JOB_RETENTION_MINUTES = 10;
     private static final Pattern SOURCE_CHUNK_PATTERN =
             Pattern.compile("(?:vocals|accompaniment)-\\d{3}" + Pattern.quote(EXTENSION));
     private static final Pattern STORED_CHUNK_PATTERN =
             Pattern.compile("(?:vocals|accompaniment)-" + CHUNK_VERSION + "-\\d{3}" + Pattern.quote(EXTENSION));
+    private static final List<String> WORKER_RESOURCES = List.of(
+            "harmony_v4.py", "engine.py", "models.py", "fusion.py");
 
     private static final ConcurrentMap<Integer, Job> JOBS = new ConcurrentHashMap<>();
-    private static final ThreadLocal<PersistentWorker> WORKERS = new ThreadLocal<>();
-    private static volatile ThreadPoolExecutor executor;
+    private static final ConcurrentLinkedDeque<PersistentWorker> IDLE_WORKERS = new ConcurrentLinkedDeque<>();
+    private static final ConcurrentMap<String, PersistentWorker> ACTIVE_WORKERS = new ConcurrentHashMap<>();
+    private static final Object SCHEDULER_LOCK = new Object();
+    private static final Deque<PendingJob> WAITING = new ArrayDeque<>();
+    private static final ScheduledExecutorService MEMORY_RETRY_EXECUTOR =
+            Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "music-separation-memory-retry");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private static int runningJobs;
+    private static boolean retryScheduled;
+    private static volatile Path extractedWorkerScript;
+    static volatile MemoryBudget memoryBudget = MemoryBudget.system();
 
     private MusicSeparationService() {
     }
@@ -92,7 +94,7 @@ public final class MusicSeparationService {
     }
 
     /**
-     * 提交或复用同一歌曲的分离任务。任务完成前立即返回，调用方可订阅 {@link Job} 事件。
+     * 提交或复用同一歌曲的分离任务。内存充足时立即并行启动，仅在内存紧张时短暂排队。
      */
     public static Job submit(int musicId) throws IOException {
         if (musicId <= 0) {
@@ -103,74 +105,110 @@ public final class MusicSeparationService {
         Path derivedDir = MusicAssetLocator.derivedDir(musicId).toAbsolutePath().normalize();
         Path vocals = derivedDir.resolve(VOCALS_FILE);
         Path accompaniment = derivedDir.resolve(ACCOMPANIMENT_FILE);
-        boolean cached = V4 ? validV4Cache(source, vocals, accompaniment)
-                : isUsableCache(vocals) && isUsableCache(accompaniment)
-                && (!HARMONY || (Files.size(vocals) == Files.size(accompaniment)
-                && Files.getLastModifiedTime(vocals).compareTo(Files.getLastModifiedTime(source)) >= 0
-                && Files.getLastModifiedTime(accompaniment).compareTo(Files.getLastModifiedTime(source)) >= 0));
-        if (cached) {
+        if (validV4Cache(source, vocals, accompaniment)) {
             return Job.completed(musicId, new Result(vocals, accompaniment));
         }
 
-        ThreadPoolExecutor pool = executor();
-        Job created = new Job(musicId, pool.getQueue().size() + 1L);
-        Job existing = JOBS.putIfAbsent(musicId, created);
+        PendingJob pending = new PendingJob(
+                new Job(musicId), source, derivedDir, vocals, accompaniment);
+        Job existing = JOBS.putIfAbsent(musicId, pending.job());
         if (existing != null) {
             return existing;
         }
+        synchronized (SCHEDULER_LOCK) {
+            if (WAITING.isEmpty() && memoryBudget.allows(runningJobs, activeWorkerRssBytes())) {
+                startPendingLocked(pending);
+            } else {
+                WAITING.addLast(pending);
+                long queuePosition = WAITING.size() - 1L;
+                pending.job().queued(queuePosition);
+                logger.info("Harmony V4 内存紧张，任务进入等待队列 musicId={} ahead={}",
+                        musicId, queuePosition);
+                scheduleMemoryRetryLocked();
+            }
+        }
+        return pending.job();
+    }
+
+    private static void startPendingLocked(PendingJob pending) {
+        runningJobs++;
+        pending.job().started();
         try {
-            pool.execute(() -> runJob(created, source, derivedDir, vocals, accompaniment));
-            return created;
-        } catch (RejectedExecutionException e) {
-            JOBS.remove(musicId, created);
-            created.fail("music.separation.busy", new BusyException("separation queue full"));
-            throw new BusyException("separation queue full");
+            Thread.ofVirtual().name("music-separation-job-", 0).start(
+                    () -> runJob(pending.job(), pending.source(), pending.derivedDir(),
+                            pending.vocals(), pending.accompaniment()));
+        } catch (RuntimeException e) {
+            runningJobs = Math.max(0, runningJobs - 1);
+            JOBS.remove(pending.job().musicId(), pending.job());
+            pending.job().fail("music.separation.failed",
+                    new IOException("无法启动人声伴奏分离任务", e));
         }
     }
 
-    private static ThreadPoolExecutor executor() {
-        ThreadPoolExecutor current = executor;
-        if (current != null) {
-            return current;
-        }
-        synchronized (MusicSeparationService.class) {
-            if (executor != null) {
-                return executor;
+    /** 重新检查内存并分派等待中的任务；包内可见以便验证内存队列行为。 */
+    static void dispatchPending() {
+        PersistentWorker idleToClose = null;
+        synchronized (SCHEDULER_LOCK) {
+            if (!WAITING.isEmpty() && !memoryBudget.allows(runningJobs, activeWorkerRssBytes())) {
+                idleToClose = IDLE_WORKERS.pollFirst();
             }
-            int workers = Main.getConfigManager() == null
-                    ? DEFAULT_WORKERS
-                    : Main.getConfigManager().getAudioSeparationWorkerThreads();
-            ThreadFactory baseFactory = Thread.ofPlatform().daemon()
-                    .name("music-separation-", 0).factory();
-            ThreadFactory workerFactory = runnable -> baseFactory.newThread(() -> {
-                try {
-                    runnable.run();
-                } finally {
-                    PersistentWorker worker = V4 ? IDLE.pollLast() : WORKERS.get();
-                    if (worker != null) {
-                        worker.close();
-                        WORKERS.remove();
-                    }
-                }
-            });
-            executor = new ThreadPoolExecutor(
-                    workers,
-                    workers,
-                    0L,
-                    TimeUnit.MILLISECONDS,
-                    new ArrayBlockingQueue<>(QUEUE_CAPACITY),
-                    workerFactory,
-                    new ThreadPoolExecutor.AbortPolicy());
-            logger.info("人声伴奏分离工作池已初始化 workers={} queueCapacity={}", workers, QUEUE_CAPACITY);
-            return executor;
+            if (idleToClose == null) {
+                dispatchAvailableLocked();
+                return;
+            }
         }
+        // 释放闲置模型进程后再尝试；关闭进程不会占用调度锁。
+        idleToClose.close();
+        dispatchPending();
+    }
+
+    private static void dispatchAvailableLocked() {
+        while (!WAITING.isEmpty() && memoryBudget.allows(runningJobs, activeWorkerRssBytes())) {
+            startPendingLocked(WAITING.pollFirst());
+        }
+        if (!WAITING.isEmpty()) {
+            scheduleMemoryRetryLocked();
+        }
+    }
+
+    private static void scheduleMemoryRetryLocked() {
+        if (retryScheduled) {
+            return;
+        }
+        retryScheduled = true;
+        MEMORY_RETRY_EXECUTOR.schedule(() -> {
+            synchronized (SCHEDULER_LOCK) {
+                retryScheduled = false;
+            }
+            dispatchPending();
+        }, MEMORY_RETRY_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    private static long activeWorkerRssBytes() {
+        long total = 0L;
+        for (PersistentWorker worker : ACTIVE_WORKERS.values()) {
+            long rss = worker.rssBytes();
+            if (rss <= 0) {
+                continue;
+            }
+            if (total > Long.MAX_VALUE - rss) {
+                return Long.MAX_VALUE;
+            }
+            total += rss;
+        }
+        return total;
+    }
+
+    private static void releaseRunningJob() {
+        synchronized (SCHEDULER_LOCK) {
+            runningJobs = Math.max(0, runningJobs - 1);
+        }
+        dispatchPending();
     }
 
     private static void runJob(Job job, Path source, Path derivedDir, Path vocals, Path accompaniment) {
         Path workDir = null;
-        boolean completed = false;
         try {
-            job.started();
             Files.createDirectories(derivedDir);
             deleteChunkFiles(derivedDir);
             workDir = Files.createTempDirectory("neko-music-separation-");
@@ -178,8 +216,8 @@ public final class MusicSeparationService {
             Path chunksDir = workDir.resolve("chunks");
             Files.createDirectories(chunksDir);
 
-            String original = V4 ? sourceStamp(source) : "";
-            if (V4) Files.deleteIfExists(marker(vocals));
+            String original = sourceStamp(source);
+            Files.deleteIfExists(marker(vocals));
             decodeToWav(source, decodedInput);
             int totalChunks = runWorker(job, decodedInput, chunksDir, derivedDir);
             List<Path> vocalChunks = chunkFiles(derivedDir, "vocals");
@@ -188,60 +226,45 @@ public final class MusicSeparationService {
                 throw new IOException("人声伴奏分离分片数量不完整");
             }
 
-            Path mergedVocals;
-            Path mergedAccompaniment;
-            if (HARMONY) {
-                // 多个 WAV 文件头不能直接拼接。工作进程单独写出完整双轨。
-                mergedVocals = chunksDir.resolve("vocals.wav");
-                mergedAccompaniment = chunksDir.resolve("accompaniment.wav");
-                if (Files.size(mergedVocals) <= 44 || Files.size(mergedVocals) != Files.size(mergedAccompaniment)) {
-                    throw new IOException("人声伴奏浮点轨不完整");
-                }
-                if (V4 && !original.equals(sourceStamp(source))) {
-                    throw new IOException("分离期间音源发生变化");
-                }
-                if (!V4) Files.deleteIfExists(accompaniment);
-            } else {
-                mergedVocals = workDir.resolve("merged-vocals.mp3");
-                mergedAccompaniment = workDir.resolve("merged-accompaniment.mp3");
-                concatenate(vocalChunks, mergedVocals);
-                concatenate(accompanimentChunks, mergedAccompaniment);
+            Path mergedVocals = chunksDir.resolve("vocals.wav");
+            Path mergedAccompaniment = chunksDir.resolve("accompaniment.wav");
+            if (!Files.isRegularFile(mergedVocals) || !Files.isRegularFile(mergedAccompaniment)
+                    || Files.size(mergedVocals) <= 44
+                    || Files.size(mergedVocals) != Files.size(mergedAccompaniment)) {
+                throw new IOException("人声伴奏浮点轨不完整");
+            }
+            if (!original.equals(sourceStamp(source))) {
+                throw new IOException("分离期间音源发生变化");
             }
             publish(mergedVocals, vocals);
             publish(mergedAccompaniment, accompaniment);
-            if (V4 && !job.degraded) {
+            if (!job.degraded) {
                 writeV4Marker(original, vocals, accompaniment);
+            } else {
+                Files.deleteIfExists(marker(vocals));
             }
 
-            Result result = new Result(vocals, accompaniment);
-            if (V4) JOBS.remove(job.musicId, job);
-            job.succeed(result);
-            completed = true;
-            logger.info("人声伴奏分离完成 musicId={} chunks={} vocalsBytes={} accompanimentBytes={}",
+            job.succeed(new Result(vocals, accompaniment));
+            logger.info("Harmony V4 分离完成 musicId={} chunks={} vocalsBytes={} accompanimentBytes={}",
                     job.musicId, totalChunks, Files.size(vocals), Files.size(accompaniment));
         } catch (SourceMissingException e) {
             job.fail("music.file_missing", e);
         } catch (UnavailableException e) {
-            logger.error("人声伴奏分离服务不可用 musicId={}", job.musicId, e);
+            logger.error("Harmony V4 分离服务不可用 musicId={}", job.musicId, e);
             job.fail("music.separation.unavailable", e);
         } catch (Exception e) {
-            logger.error("人声伴奏分离失败 musicId={}", job.musicId, e);
+            logger.error("Harmony V4 分离失败 musicId={}", job.musicId, e);
             job.fail("music.separation.failed", e instanceof IOException io ? io : new IOException(e));
         } finally {
             deleteTree(workDir);
-            if (completed && !V4) {
-                CompletableFuture.delayedExecutor(COMPLETED_JOB_RETENTION_MINUTES, TimeUnit.MINUTES)
-                        .execute(() -> JOBS.remove(job.musicId, job));
-            } else {
-                JOBS.remove(job.musicId, job);
-            }
+            JOBS.remove(job.musicId, job);
+            releaseRunningJob();
         }
     }
 
     private static int runWorker(Job job, Path input, Path chunksDir, Path derivedDir)
             throws IOException {
         long startedNanos = System.nanoTime();
-        boolean fp16 = !HARMONY && (Main.getConfigManager() == null || Main.getConfigManager().isAudioSeparationFp16());
         int[] counters = {0, 0};
         JsonObject command = new JsonObject();
         command.addProperty("action", "separate");
@@ -249,31 +272,24 @@ public final class MusicSeparationService {
         command.addProperty("outputDir", chunksDir.toString());
         command.addProperty("model", MODEL);
         command.addProperty("chunkSeconds", CHUNK_SECONDS);
-        command.addProperty("contextSeconds", V4 ? 2.0 : CONTEXT_SECONDS);
-        command.addProperty("bitrate", MP3_BITRATE_KBPS);
-        command.addProperty("fp16", fp16);
-        executeWorker(command, event -> {
+        command.addProperty("contextSeconds", 2.0);
+        executeWorker(job, command, event -> {
             String type = event.has("event") ? event.get("event").getAsString() : "";
             switch (type) {
                 case "start" -> {
-                    if (V4 && (counters[0] != 0 || !event.has("revision")
+                    if (counters[0] != 0 || !event.has("revision")
                             || !REVISION.equals(event.get("revision").getAsString())
                             || !"cpu".equals(event.get("device").getAsString())
-                            || event.get("sampleRate").getAsInt() != 44100 || event.get("fp16").getAsBoolean()
-                            || event.get("chunkSeconds").getAsDouble() != CHUNK_SECONDS)) {
+                            || event.get("sampleRate").getAsInt() != 44100
+                            || event.get("chunkSeconds").getAsDouble() != CHUNK_SECONDS) {
                         throw new IllegalStateException("V4 工作进程版本或参数不符");
                     }
                     counters[0] = event.get("totalChunks").getAsInt();
-                    job.meta(
-                            counters[0],
-                            event.has("sampleRate") ? event.get("sampleRate").getAsInt() : 0,
-                            event.has("device") ? event.get("device").getAsString() : "",
-                            event.has("fp16") && event.get("fp16").getAsBoolean(),
-                            event.has("chunkSeconds") ? event.get("chunkSeconds").getAsDouble() : CHUNK_SECONDS);
+                    job.meta(counters[0], 44100, "cpu", CHUNK_SECONDS);
                 }
                 case "chunk" -> {
                     int index = event.get("index").getAsInt();
-                    if (index != counters[1] || (V4 && index >= counters[0])) {
+                    if (index != counters[1] || index >= counters[0]) {
                         throw new IllegalStateException("人声伴奏分离分片顺序异常");
                     }
                     try {
@@ -281,8 +297,8 @@ public final class MusicSeparationService {
                         String accompanimentName = safeChunkName(event.get("accompaniment").getAsString());
                         Path finalVocals = derivedDir.resolve(chunkFileName("vocals", index));
                         Path finalAccompaniment = derivedDir.resolve(chunkFileName("accompaniment", index));
-                        if (V4 && (!vocalsName.equals("vocals-%03d.wav".formatted(index))
-                                || !accompanimentName.equals("accompaniment-%03d.wav".formatted(index)))) {
+                        if (!vocalsName.equals("vocals-%03d.wav".formatted(index))
+                                || !accompanimentName.equals("accompaniment-%03d.wav".formatted(index))) {
                             throw new IOException("V4 分片名称与事件不一致");
                         }
                         publish(chunksDir.resolve(vocalsName), finalVocals);
@@ -300,12 +316,12 @@ public final class MusicSeparationService {
                     }
                 }
                 case "done" -> {
-                    if (V4) {
-                        if (event.get("totalChunks").getAsInt() != counters[0]) {
-                            throw new IllegalStateException("V4 完成事件分片数不符");
-                        }
-                        job.degraded = event.get("degraded").getAsBoolean();
-                        if (job.degraded) logger.warn("V4 已回退，本次结果不复用 musicId={}", job.musicId);
+                    if (event.get("totalChunks").getAsInt() != counters[0]) {
+                        throw new IllegalStateException("V4 完成事件分片数不符");
+                    }
+                    job.degraded = event.get("degraded").getAsBoolean();
+                    if (job.degraded) {
+                        logger.warn("Harmony V4 已回退，本次结果不复用 musicId={}", job.musicId);
                     }
                 }
                 default -> logger.debug("忽略未知分离事件 type={}", type);
@@ -316,8 +332,8 @@ public final class MusicSeparationService {
         if (totalChunks <= 0 || completedChunks != totalChunks) {
             throw new IOException("人声伴奏分离未完成全部分片");
         }
-        logger.info("人声伴奏分离分片进程完成 chunks={} elapsedMs={}",
-                totalChunks, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
+        logger.info("Harmony V4 分片进程完成 musicId={} chunks={} elapsedMs={}",
+                job.musicId, totalChunks, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos));
         return totalChunks;
     }
 
@@ -352,17 +368,6 @@ public final class MusicSeparationService {
         }
     }
 
-    private static void concatenate(List<Path> parts, Path target) throws IOException {
-        if (parts.isEmpty()) {
-            throw new IOException("没有可合并的人声伴奏分片");
-        }
-        try (OutputStream out = Files.newOutputStream(target)) {
-            for (Path part : parts) {
-                Files.copy(part, out);
-            }
-        }
-    }
-
     private static void decodeToWav(Path source, Path target) throws IOException {
         ProcessBuilder pb = new ProcessBuilder(
                 MusicQualityService.resolveFfmpeg(),
@@ -374,7 +379,7 @@ public final class MusicSeparationService {
                 "-vn",
                 "-ac", "2",
                 "-ar", "44100",
-                "-c:a", HARMONY ? "pcm_f32le" : "pcm_s16le",
+                "-c:a", "pcm_f32le",
                 target.toString());
         pb.redirectErrorStream(true);
         pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
@@ -400,33 +405,41 @@ public final class MusicSeparationService {
         }
     }
 
-    private static void executeWorker(JsonObject command, Consumer<JsonObject> handler) throws IOException {
-        if (!V4) {
-            persistentWorker().execute(command, handler);
-            return;
-        }
-        // 线程池限制并发数。按需借用已加载的进程，避免串行请求轮流冷启动。
-        PersistentWorker worker = IDLE.pollFirst();
-        if (worker == null) worker = new PersistentWorker();
-        try {
-            worker.execute(command, handler);
-            IDLE.addFirst(worker);
-        } catch (IOException | RuntimeException e) {
-            worker.close();
-            throw e;
-        }
-    }
-
-    private static PersistentWorker persistentWorker() {
-        PersistentWorker worker = WORKERS.get();
+    private static void executeWorker(Job job, JsonObject command, Consumer<JsonObject> handler)
+            throws IOException {
+        PersistentWorker worker = IDLE_WORKERS.pollFirst();
         if (worker == null) {
             worker = new PersistentWorker();
-            WORKERS.set(worker);
         }
-        return worker;
+        ACTIVE_WORKERS.put(job.jobId(), worker);
+        boolean healthy = false;
+        try {
+            worker.execute(command, handler);
+            healthy = true;
+        } finally {
+            ACTIVE_WORKERS.remove(job.jobId(), worker);
+            releaseWorker(worker, healthy);
+        }
     }
 
-    /** V4 在有界线程池内借用常驻进程；旧版保留每线程独立进程。 */
+    private static void releaseWorker(PersistentWorker worker, boolean healthy) {
+        if (!healthy) {
+            worker.close();
+            return;
+        }
+        boolean retained = false;
+        synchronized (IDLE_WORKERS) {
+            if (IDLE_WORKERS.size() < MAX_IDLE_WORKERS) {
+                IDLE_WORKERS.addFirst(worker);
+                retained = true;
+            }
+        }
+        if (!retained) {
+            worker.close();
+        }
+    }
+
+    /** Harmony V4 常驻工作进程；每个并行任务独占一个进程。 */
     private static final class PersistentWorker {
         private Process process;
         private BufferedWriter input;
@@ -489,15 +502,9 @@ public final class MusicSeparationService {
 
         private void ensureStarted() throws IOException {
             String python = System.getProperty("neko.separation.python", "python3");
-            String configuredScript = System.getProperty("neko.separation.worker");
-            Path script = configuredScript == null || configuredScript.isBlank()
-                    ? extractWorkerScript()
-                    : Path.of(configuredScript);
-            if (!CHUNK_VERSION.equals(workerVersion(script.toString()))) {
-                throw new IOException("工作进程与缓存版本不一致，请重启服务");
-            }
-            boolean fp16 = !HARMONY && (Main.getConfigManager() == null || Main.getConfigManager().isAudioSeparationFp16());
-            String wanted = python + "\n" + script + "\n" + fp16;
+            Path script = resolveWorkerScript();
+            String weights = System.getProperty("neko.separation.weights", "").trim();
+            String wanted = python + "\n" + script + "\n" + weights;
             if (process != null && process.isAlive() && wanted.equals(fingerprint)) {
                 return;
             }
@@ -510,14 +517,14 @@ public final class MusicSeparationService {
                     script.toString(),
                     "--daemon",
                     "--model", MODEL));
-            if (fp16) {
-                command.add("--fp16");
+            if (!weights.isEmpty()) {
+                command.add("--weights-dir");
+                command.add(weights);
             }
             ProcessBuilder pb = new ProcessBuilder(command);
-            String processors = Integer.toString(V4 ? 4 : Math.max(1, Runtime.getRuntime().availableProcessors()));
-            if (V4) pb.environment().putIfAbsent("OPENBLAS_NUM_THREADS", "1");
-            pb.environment().putIfAbsent("OMP_NUM_THREADS", processors);
-            pb.environment().putIfAbsent("MKL_NUM_THREADS", processors);
+            pb.environment().putIfAbsent("OPENBLAS_NUM_THREADS", "1");
+            pb.environment().putIfAbsent("OMP_NUM_THREADS", "4");
+            pb.environment().putIfAbsent("MKL_NUM_THREADS", "4");
             try {
                 process = pb.start();
             } catch (IOException e) {
@@ -532,7 +539,30 @@ public final class MusicSeparationService {
             TailBuffer buffer = stderr;
             Thread.ofVirtual().start(() -> drain(errors, buffer));
             fingerprint = wanted;
-            logger.info("人声伴奏分离常驻工作进程已启动 fp16={} script={}", fp16, script);
+            logger.info("Harmony V4 常驻工作进程已启动 script={}", script);
+        }
+
+        private long rssBytes() {
+            Process current = process;
+            if (current == null || !current.isAlive()) {
+                return 0L;
+            }
+            Path status = Path.of("/proc", Long.toString(current.pid()), "status");
+            try {
+                for (String line : Files.readAllLines(status)) {
+                    if (!line.startsWith("VmRSS:")) {
+                        continue;
+                    }
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 2) {
+                        long kib = Long.parseLong(parts[1]);
+                        return kib > 0 && kib <= Long.MAX_VALUE / 1024L ? kib * 1024L : 0L;
+                    }
+                }
+            } catch (IOException | NumberFormatException ignored) {
+                // 非 Linux 环境拿不到 VmRSS，按 0 处理；调度仍受剩余预算约束。
+            }
+            return 0L;
         }
 
         private String stderrTail() {
@@ -559,6 +589,8 @@ public final class MusicSeparationService {
             if (process != null) {
                 process.destroyForcibly();
             }
+            closeStream(input);
+            closeStream(output);
             process = null;
             input = null;
             output = null;
@@ -567,24 +599,44 @@ public final class MusicSeparationService {
         }
     }
 
-    private static Path extractWorkerScript() throws IOException {
-        Path dir = Path.of(System.getProperty("java.io.tmpdir"), ".neko", "music-separation");
-        Files.createDirectories(dir);
-        Path target = dir.resolve("worker-v1.py");
-        if (Files.isRegularFile(target) && Files.size(target) > 0) {
-            return target;
+    private static void closeStream(AutoCloseable stream) {
+        if (stream == null) {
+            return;
         }
-        try (InputStream in = MusicSeparationService.class.getResourceAsStream(
-                "/python/music_separation_worker.py")) {
-            if (in == null) {
-                throw new IOException("JAR 内缺少人声伴奏分离工作脚本");
+        try {
+            stream.close();
+        } catch (Exception ignored) {
+            // 进程退出时管道可能已关闭。
+        }
+    }
+
+    private static Path resolveWorkerScript() throws IOException {
+        String configured = System.getProperty("neko.separation.worker");
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured);
+        }
+        Path cached = extractedWorkerScript;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (MusicSeparationService.class) {
+            if (extractedWorkerScript != null) {
+                return extractedWorkerScript;
             }
-            Path temporary = Files.createTempFile(dir, "worker-", ".tmp");
-            Files.copy(in, temporary, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
+            Path dir = Path.of(System.getProperty("java.io.tmpdir"), ".neko", "harmony_v4");
+            Files.createDirectories(dir);
+            for (String name : WORKER_RESOURCES) {
+                try (InputStream in = MusicSeparationService.class.getResourceAsStream(
+                        "/python/harmony_v4/" + name)) {
+                    if (in == null) {
+                        throw new IOException("JAR 内缺少 Harmony V4 工作脚本: " + name);
+                    }
+                    AtomicFiles.writeAndReplace(in, dir.resolve(name));
+                }
+            }
+            extractedWorkerScript = dir.resolve("harmony_v4.py");
+            return extractedWorkerScript;
         }
-        return target;
     }
 
     private static void drain(InputStream input, OutputStream output) {
@@ -644,9 +696,7 @@ public final class MusicSeparationService {
     }
 
     private static void publish(Path source, Path destination) throws IOException {
-        // 工作目录内的 WAV 已关闭且不再修改，跨文件系统自动退回复制。
-        if (V4) AtomicFiles.linkOrCopyAndReplace(source, destination);
-        else AtomicFiles.stageAndReplace(source, destination);
+        AtomicFiles.linkOrCopyAndReplace(source, destination);
     }
 
     private static Path marker(Path vocals) {
@@ -686,14 +736,6 @@ public final class MusicSeparationService {
         }
     }
 
-    private static boolean isUsableCache(Path file) {
-        try {
-            return Files.isRegularFile(file) && Files.size(file) > 0;
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
     private static void deleteTree(Path root) {
         if (root == null || !Files.exists(root)) {
             return;
@@ -709,6 +751,9 @@ public final class MusicSeparationService {
         } catch (IOException e) {
             logger.warn("遍历人声伴奏分离临时目录失败: {}", root, e);
         }
+    }
+
+    private record PendingJob(Job job, Path source, Path derivedDir, Path vocals, Path accompaniment) {
     }
 
     public record Result(Path vocals, Path accompaniment) {
@@ -731,17 +776,12 @@ public final class MusicSeparationService {
         private IOException failure;
         private String errorKey;
 
-        private Job(int musicId, long queuePosition) {
+        private Job(int musicId) {
             this.musicId = musicId;
-            emit("queued", linkedMap(
-                    "jobId", jobId,
-                    "musicId", musicId,
-                    "state", "queued",
-                    "queuePosition", queuePosition));
         }
 
         private static Job completed(int musicId, Result result) {
-            Job job = new Job(musicId, 0);
+            Job job = new Job(musicId);
             job.succeed(result);
             return job;
         }
@@ -777,15 +817,20 @@ public final class MusicSeparationService {
                 if (failure instanceof SourceMissingException sourceMissing) {
                     throw sourceMissing;
                 }
-                if (failure instanceof BusyException busy) {
-                    throw busy;
-                }
                 if (failure instanceof UnavailableException unavailable) {
                     throw unavailable;
                 }
                 throw new IOException(failure.getMessage(), failure);
             }
             return result;
+        }
+
+        private synchronized void queued(long queuePosition) {
+            emit("queued", linkedMap(
+                    "jobId", jobId,
+                    "musicId", musicId,
+                    "state", "queued",
+                    "queuePosition", queuePosition));
         }
 
         private synchronized void started() {
@@ -795,13 +840,12 @@ public final class MusicSeparationService {
                     "state", "running"));
         }
 
-        private synchronized void meta(int totalChunks, int sampleRate, String device, boolean fp16,
+        private synchronized void meta(int totalChunks, int sampleRate, String device,
                                        double chunkSeconds) {
             emit("meta", linkedMap(
                     "totalChunks", totalChunks,
                     "sampleRate", sampleRate,
                     "device", device,
-                    "fp16", fp16,
                     "chunkSeconds", chunkSeconds));
         }
 
@@ -859,13 +903,6 @@ public final class MusicSeparationService {
     public static final class SourceMissingException extends IOException {
         public SourceMissingException() {
             super("music.file_missing");
-        }
-    }
-
-    /** 分离队列繁忙：调用方应返回可重试的服务不可用响应。 */
-    public static final class BusyException extends IOException {
-        public BusyException(String message) {
-            super(message);
         }
     }
 

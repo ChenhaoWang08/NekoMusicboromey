@@ -148,7 +148,9 @@ class SystemSettingRegistryTest {
                 "verification_code.email_cooldown_seconds",
                 "video_render.non_vip_max_duration_sec",
                 "netease_search_fill.language",
-                "netease_search_fill.upload_user_id");
+                "netease_search_fill.upload_user_id",
+                "audio_separation.worker_threads",
+                "audio_separation.fp16");
         for (SystemSettingDefinition definition : SystemSettingRegistry.all()) {
             assertFalse(forbidden.contains(definition.key()),
                     "策略项不应出现在后台设置清单里: " + definition.key());

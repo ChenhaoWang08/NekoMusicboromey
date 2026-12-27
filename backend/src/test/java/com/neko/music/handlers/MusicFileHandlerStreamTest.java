@@ -52,11 +52,13 @@ class MusicFileHandlerStreamTest {
                             break
                         out = command["outputDir"]
                         os.makedirs(out, exist_ok=True)
-                        open(os.path.join(out, "vocals-000.mp3"), "w").write("v")
-                        open(os.path.join(out, "accompaniment-000.mp3"), "w").write("a")
-                        print('{"event":"start","totalChunks":1,"sampleRate":44100,"device":"cuda","fp16":true,"chunkSeconds":30}', flush=True)
-                        print('{"event":"chunk","index":0,"totalChunks":1,"startSec":0,"endSec":0.3,"vocals":"vocals-000.mp3","accompaniment":"accompaniment-000.mp3"}', flush=True)
-                        print('{"event":"done","totalChunks":1}', flush=True)
+                        open(os.path.join(out, "vocals-000.wav"), "w").write("v" * 60)
+                        open(os.path.join(out, "accompaniment-000.wav"), "w").write("a" * 60)
+                        open(os.path.join(out, "vocals.wav"), "w").write("v" * 60)
+                        open(os.path.join(out, "accompaniment.wav"), "w").write("a" * 60)
+                        print('{"event":"start","totalChunks":1,"sampleRate":44100,"device":"cpu","chunkSeconds":45.0,"revision":"harmony-v4-r2"}', flush=True)
+                        print('{"event":"chunk","index":0,"totalChunks":1,"startSec":0,"endSec":0.3,"vocals":"vocals-000.wav","accompaniment":"accompaniment-000.wav"}', flush=True)
+                        print('{"event":"done","totalChunks":1,"degraded":false}', flush=True)
                     """, StandardCharsets.UTF_8);
             assertTrue(fakeWorker.toFile().setExecutable(true));
             System.setProperty("neko.separation.python", "python3");
@@ -85,11 +87,11 @@ class MusicFileHandlerStreamTest {
             new MusicFileHandler(dependencies).doGet(request, response);
             assertTrue(completed.await(5, TimeUnit.SECONDS), "SSE 未在超时前结束");
             String text = sink.get().toString();
-            assertTrue(text.contains("event: queued"));
+            assertTrue(text.contains("event: start"));
             assertTrue(text.contains("event: chunk"));
-            assertTrue(text.contains("/media/music/" + musicId + "/vocals-v1-000.mp3"));
+            assertTrue(text.contains("/media/music/" + musicId + "/vocals-v4-000.wav"));
             assertTrue(text.contains("event: done"));
-            assertTrue(text.contains("/media/music/" + musicId + "/vocals-v1.mp3"));
+            assertTrue(text.contains("/media/music/" + musicId + "/vocals-v4.wav"));
             assertEquals("text/event-stream;charset=UTF-8", headers.get("content-type"));
             assertEquals("no-cache, no-store, must-revalidate", headers.get("cache-control"));
         } finally {

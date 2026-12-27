@@ -30,15 +30,23 @@ JAVA_HEAP_MAX="${NEKO_JAVA_HEAP_MAX:-1536m}"
 JAVA_HEAP_INITIAL="${NEKO_JAVA_HEAP_INITIAL:-256m}"
 
 echo "启动 NekoMusic 后端 JAR：$JAR_PATH（堆上限 $JAVA_HEAP_MAX）"
-exec java -server \
-    -javaagent:"$JAR_PATH" \
-    --enable-native-access=ALL-UNNAMED \
-    -XX:+UseG1GC \
-    -XX:MaxGCPauseMillis=25 \
-    -Xms"$JAVA_HEAP_INITIAL" \
-    -Xmx"$JAVA_HEAP_MAX" \
-    -XX:+DisableExplicitGC \
-    -Dfile.encoding=UTF-8 \
-    -Dsun.jnu.encoding=UTF-8 \
-    -Djava.awt.headless=true \
-    -jar "$JAR_PATH" "$@"
+run_java() {
+    exec java -server \
+        -javaagent:"$JAR_PATH" \
+        --enable-native-access=ALL-UNNAMED \
+        -XX:+UseG1GC \
+        -XX:MaxGCPauseMillis=25 \
+        -Xms"$JAVA_HEAP_INITIAL" \
+        -Xmx"$JAVA_HEAP_MAX" \
+        -XX:+DisableExplicitGC \
+        -Dfile.encoding=UTF-8 \
+        -Dsun.jnu.encoding=UTF-8 \
+        -Djava.awt.headless=true \
+        "$@"
+}
+
+WORKER_SCRIPT="${NEKO_SEPARATION_WORKER:-/opt/neko/harmony_v4/harmony_v4.py}"
+if [ -f "$WORKER_SCRIPT" ]; then
+    run_java -Dneko.separation.worker="$WORKER_SCRIPT" -jar "$JAR_PATH" "$@"
+fi
+run_java -jar "$JAR_PATH" "$@"

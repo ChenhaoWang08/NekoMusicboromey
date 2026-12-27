@@ -12,13 +12,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MusicSeparationServiceTest {
 
@@ -46,98 +49,150 @@ class MusicSeparationServiceTest {
     }
 
     @Test
-    void isolatesWorkerCacheVersions() {
-        assertEquals("v1", MusicSeparationService.workerVersion(""));
-        assertEquals("v1", MusicSeparationService.workerVersion("/tmp/other_harmony_v4.py"));
-        assertEquals("v3", MusicSeparationService.workerVersion("/tmp/harmony_v3.py"));
-        assertEquals("v4", MusicSeparationService.workerVersion("/tmp/harmony_v4.py"));
-    }
-
-    @Test
-    void acceptsThirtyQueuedTasksWithThreeWorkers() throws Exception {
-        Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".sh");
+    void startsTasksInParallelWithoutQueueWhenMemoryAllows() throws Exception {
+        MemoryBudget previousBudget = MusicSeparationService.memoryBudget;
+        Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".py");
+        List<Integer> musicIds = new ArrayList<>();
+        Path pidFile = Files.createTempFile("separation-worker-pids-", ".txt");
         String previousPython = System.getProperty("neko.separation.python");
         String previousWorker = System.getProperty("neko.separation.worker");
-        List<Integer> musicIds = new ArrayList<>();
         try {
-            writeFakeWorker(fakeWorker, true);
-            assertTrue(fakeWorker.toFile().setExecutable(true));
+            MusicSeparationService.memoryBudget = new MemoryBudget(
+                    () -> Long.MAX_VALUE / 4, MemoryBudget.DEFAULT_JOB_BYTES);
+            writeFakeWorker(fakeWorker, 0.25, pidFile);
             System.setProperty("neko.separation.python", "python3");
             System.setProperty("neko.separation.worker", fakeWorker.toString());
 
             List<MusicSeparationService.Job> jobs = new ArrayList<>();
-            for (int i = 0; i < 30; i++) {
+            for (int i = 0; i < 6; i++) {
                 int musicId = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
                 musicIds.add(musicId);
                 writeShortWav(MusicAssetLocator.audioDir().resolve(musicId + ".mp3"));
                 jobs.add(MusicSeparationService.submit(musicId));
             }
             for (MusicSeparationService.Job job : jobs) {
-                int index = 0;
-                MusicSeparationService.Event event;
-                boolean done = false;
-                while ((event = job.awaitEvent(index++)) != null) {
-                    if ("done".equals(event.name())) {
-                        done = true;
-                    }
-                }
-                assertTrue(done, "任务未完成: " + job.jobId());
+                List<MusicSeparationService.Event> events = collectEvents(job);
+                assertEquals("start", events.get(0).name(), "内存充足时不应排队");
+                assertTrue(events.stream().anyMatch(event -> "done".equals(event.name())));
             }
+            Set<String> pids = new HashSet<>(Files.readAllLines(pidFile));
+            pids.removeIf(String::isBlank);
+            assertEquals(jobs.size(), pids.size(), "每个并行任务应使用独立 worker 进程");
         } finally {
+            MusicSeparationService.memoryBudget = previousBudget;
             restore("neko.separation.python", previousPython);
             restore("neko.separation.worker", previousWorker);
-            for (int musicId : musicIds) {
-                Files.deleteIfExists(MusicAssetLocator.audioDir().resolve(musicId + ".mp3"));
-                deleteTree(MusicAssetLocator.derivedDir(musicId));
-            }
+            cleanup(musicIds);
+            Files.deleteIfExists(fakeWorker);
+            Files.deleteIfExists(pidFile);
+        }
+    }
+
+    @Test
+    void queuesOnlyWhileMemoryIsTightThenStartsAutomatically() throws Exception {
+        MemoryBudget previousBudget = MusicSeparationService.memoryBudget;
+        Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".py");
+        int musicId = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
+        String previousPython = System.getProperty("neko.separation.python");
+        String previousWorker = System.getProperty("neko.separation.worker");
+        try {
+            writeFakeWorker(fakeWorker, 0, null);
+            System.setProperty("neko.separation.python", "python3");
+            System.setProperty("neko.separation.worker", fakeWorker.toString());
+            writeShortWav(MusicAssetLocator.audioDir().resolve(musicId + ".mp3"));
+
+            MusicSeparationService.memoryBudget = new MemoryBudget(
+                    () -> 0L, MemoryBudget.DEFAULT_JOB_BYTES);
+            MusicSeparationService.Job job = MusicSeparationService.submit(musicId);
+            MusicSeparationService.Event queued = job.awaitEvent(0);
+            assertEquals("queued", queued.name());
+            assertEquals(0L, queued.data().get("queuePosition"));
+
+            MusicSeparationService.memoryBudget = new MemoryBudget(
+                    () -> Long.MAX_VALUE / 4, MemoryBudget.DEFAULT_JOB_BYTES);
+            MusicSeparationService.dispatchPending();
+            List<MusicSeparationService.Event> events = collectEvents(job);
+            List<String> names = events.stream().map(MusicSeparationService.Event::name).toList();
+            assertTrue(names.indexOf("start") > names.indexOf("queued"));
+            assertTrue(names.contains("done"));
+        } finally {
+            MusicSeparationService.memoryBudget = previousBudget;
+            restore("neko.separation.python", previousPython);
+            restore("neko.separation.worker", previousWorker);
+            cleanup(List.of(musicId));
             Files.deleteIfExists(fakeWorker);
         }
     }
 
     @Test
-    void publishesChunksAndFullMediaThenReusesTheCache() throws Exception {
+    void publishesV4ChunksAndFullMediaThenReusesTheCache() throws Exception {
         int musicId = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
         Path source = MusicAssetLocator.audioDir().resolve(musicId + ".mp3");
         Path derivedDir = MusicAssetLocator.derivedDir(musicId);
-        Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".sh");
+        Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".py");
         String previousPython = System.getProperty("neko.separation.python");
         String previousWorker = System.getProperty("neko.separation.worker");
+        MemoryBudget previousBudget = MusicSeparationService.memoryBudget;
         try {
+            MusicSeparationService.memoryBudget = new MemoryBudget(
+                    () -> Long.MAX_VALUE / 4, MemoryBudget.DEFAULT_JOB_BYTES);
             writeShortWav(source);
-            writeFakeWorker(fakeWorker, false);
-            assertTrue(fakeWorker.toFile().setExecutable(true));
+            writeFakeWorker(fakeWorker, 0, null);
             System.setProperty("neko.separation.python", "python3");
             System.setProperty("neko.separation.worker", fakeWorker.toString());
 
             MusicSeparationService.Job job = MusicSeparationService.submit(musicId);
-            int index = 0;
-            boolean sawChunk = false;
-            MusicSeparationService.Event event;
-            while ((event = job.awaitEvent(index++)) != null) {
-                if ("chunk".equals(event.name())) {
-                    sawChunk = true;
-                    assertEquals("vocals-v1-000.mp3", event.data().get("vocalsFile"));
-                }
-            }
-            assertTrue(sawChunk);
+            List<MusicSeparationService.Event> events = collectEvents(job);
+            MusicSeparationService.Event chunk = events.stream()
+                    .filter(event -> "chunk".equals(event.name()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals("vocals-v4-000.wav", chunk.data().get("vocalsFile"));
+            assertEquals("accompaniment-v4-000.wav", chunk.data().get("accompanimentFile"));
+            MusicSeparationService.Event meta = events.stream()
+                    .filter(event -> "meta".equals(event.name()))
+                    .findFirst()
+                    .orElseThrow();
+            assertEquals("cpu", meta.data().get("device"));
+            assertEquals(45.0, meta.data().get("chunkSeconds"));
 
             MusicSeparationService.Result first = MusicSeparationService.separate(musicId);
-            assertEquals("vocals", Files.readString(first.vocals()));
-            assertEquals("accompaniment", Files.readString(first.accompaniment()));
+            assertEquals("full-vocals".repeat(12), Files.readString(first.vocals()));
+            assertEquals("full-accomp".repeat(12), Files.readString(first.accompaniment()));
             assertEquals(derivedDir.resolve(MusicSeparationService.VOCALS_FILE).toAbsolutePath().normalize(),
                     first.vocals());
             assertEquals(derivedDir.resolve(MusicSeparationService.ACCOMPANIMENT_FILE).toAbsolutePath().normalize(),
                     first.accompaniment());
+            assertTrue(Files.isRegularFile(derivedDir.resolve("harmony-v4.ready")));
 
             Files.writeString(fakeWorker, "#!/bin/sh\nexit 99\n", StandardCharsets.UTF_8);
             MusicSeparationService.Result cached = MusicSeparationService.separate(musicId);
             assertEquals(first, cached);
         } finally {
+            MusicSeparationService.memoryBudget = previousBudget;
             restore("neko.separation.python", previousPython);
             restore("neko.separation.worker", previousWorker);
             Files.deleteIfExists(source);
             deleteTree(derivedDir);
             Files.deleteIfExists(fakeWorker);
+        }
+    }
+
+    private static List<MusicSeparationService.Event> collectEvents(MusicSeparationService.Job job)
+            throws InterruptedException {
+        List<MusicSeparationService.Event> events = new ArrayList<>();
+        int index = 0;
+        MusicSeparationService.Event event;
+        while ((event = job.awaitEvent(index++)) != null) {
+            events.add(event);
+        }
+        return events;
+    }
+
+    private static void cleanup(List<Integer> musicIds) throws Exception {
+        for (int musicId : musicIds) {
+            Files.deleteIfExists(MusicAssetLocator.audioDir().resolve(musicId + ".mp3"));
+            deleteTree(MusicAssetLocator.derivedDir(musicId));
         }
     }
 
@@ -149,28 +204,63 @@ class MusicSeparationServiceTest {
         }
     }
 
-    private static void writeFakeWorker(Path path, boolean sleep) throws Exception {
-        String sleepLine = sleep ? "import time\ntime.sleep(0.05)\n" : "";
+    private static void writeFakeWorker(Path path, double sleepSeconds, Path pidFile) throws Exception {
+        String sleepBlock = sleepSeconds > 0
+                ? "    time.sleep(" + sleepSeconds + ")\n"
+                : "";
+        String pidBlock = pidFile == null
+                ? ""
+                : "    with open(" + pyString(pidFile.toString()) + ", 'a') as f:\n"
+                + "        f.write(str(os.getpid()) + '\\n')\n";
         Files.writeString(path, """
                 import json
                 import os
                 import sys
-                %s
+                import time
                 for line in sys.stdin:
                     command = json.loads(line)
                     if command.get("action") == "shutdown":
                         break
                     out = command["outputDir"]
                     os.makedirs(out, exist_ok=True)
-                    with open(os.path.join(out, "vocals-000.mp3"), "w") as file:
-                        file.write("vocals" if "%s" != "thirty" else "v")
-                    with open(os.path.join(out, "accompaniment-000.mp3"), "w") as file:
-                        file.write("accompaniment" if "%s" != "thirty" else "a")
-                    print('{"event":"start","totalChunks":1,"sampleRate":44100,"device":"cuda","fp16":true,"chunkSeconds":30}', flush=True)
-                    print('{"event":"chunk","index":0,"totalChunks":1,"startSec":0,"endSec":0.3,"vocals":"vocals-000.mp3","accompaniment":"accompaniment-000.mp3"}', flush=True)
-                    print('{"event":"done","totalChunks":1}', flush=True)
-                """.formatted(sleepLine, sleep ? "thirty" : "normal", sleep ? "thirty" : "normal"),
+                %s%s
+                    with open(os.path.join(out, "vocals-000.wav"), "w") as file:
+                        file.write("chunk-vocals")
+                    with open(os.path.join(out, "accompaniment-000.wav"), "w") as file:
+                        file.write("chunk-accompaniment")
+                    with open(os.path.join(out, "vocals.wav"), "w") as file:
+                        file.write("full-vocals" * 12)
+                    with open(os.path.join(out, "accompaniment.wav"), "w") as file:
+                        file.write("full-accomp" * 12)
+                    chunk_seconds = command["chunkSeconds"]
+                    print(json.dumps({
+                        "event": "start",
+                        "totalChunks": 1,
+                        "sampleRate": 44100,
+                        "device": "cpu",
+                        "chunkSeconds": chunk_seconds,
+                        "revision": "harmony-v4-r2"
+                    }), flush=True)
+                    print(json.dumps({
+                        "event": "chunk",
+                        "index": 0,
+                        "totalChunks": 1,
+                        "startSec": 0.0,
+                        "endSec": 0.3,
+                        "vocals": "vocals-000.wav",
+                        "accompaniment": "accompaniment-000.wav"
+                    }), flush=True)
+                    print(json.dumps({
+                        "event": "done",
+                        "totalChunks": 1,
+                        "degraded": False
+                    }), flush=True)
+                """.formatted(pidBlock, sleepBlock),
                 StandardCharsets.UTF_8);
+    }
+
+    private static String pyString(String value) {
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     private static void writeShortWav(Path target) throws Exception {

@@ -294,6 +294,9 @@
                     <exclude>**/windows/**</exclude>
                     <exclude>**/win32/**</exclude>
                     <exclude>**/win64/**</exclude>
+                    <exclude>**/__pycache__/**</exclude>
+                    <exclude>**/*.pyc</exclude>
+                    <exclude>**/*.pyo</exclude>
                 </excludes>
             </resource>
         </resources>

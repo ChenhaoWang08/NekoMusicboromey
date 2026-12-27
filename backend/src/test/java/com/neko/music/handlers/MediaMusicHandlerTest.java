@@ -29,7 +29,7 @@ class MediaMusicHandlerTest {
         Path audioDir = Files.createDirectories(tempDir.resolve("Music"));
         Path derivedDir = Files.createDirectories(audioDir.resolve("derived/7"));
         Path source = Files.writeString(audioDir.resolve("7.mp3"), "audio");
-        Path requested = derivedDir.resolve("vocals-v1.mp3");
+        Path requested = derivedDir.resolve("vocals-v4.wav");
 
         assertNull(MediaMusicHandler.resolveFile(derivedDir, requested, source));
     }
@@ -39,7 +39,7 @@ class MediaMusicHandlerTest {
         Path audioDir = Files.createDirectories(tempDir.resolve("Music"));
         Path derivedDir = Files.createDirectories(audioDir.resolve("derived/7"));
         Path source = Files.writeString(audioDir.resolve("7.mp3"), "audio");
-        Path requested = Files.writeString(derivedDir.resolve("vocals-v1.mp3"), "vocals");
+        Path requested = Files.writeString(derivedDir.resolve("vocals-v4.wav"), "vocals");
 
         assertEquals(requested.toAbsolutePath().normalize(),
                 MediaMusicHandler.resolveFile(derivedDir, requested, source));

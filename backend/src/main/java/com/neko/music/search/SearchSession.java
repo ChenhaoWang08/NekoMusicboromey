@@ -12,6 +12,8 @@ package com.neko.music.search;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.sqlite.SQLiteErrorCode;
+import org.sqlite.SQLiteException;
 
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
@@ -349,7 +351,7 @@ public final class SearchSession implements AutoCloseable {
         }
 
         cacheMisses.incrementAndGet();
-        SearchResult result = executeUncached(request, pool, deadline != 0);
+        SearchResult result = executeUncached(request, pool, deadline);
         // 被截止时间打断的局部结果不能污染后续查询。
         if (deadline != 0 && System.nanoTime() - deadline >= 0) return result;
         if (result.items().size() > MAX_CACHED_ITEMS) {
@@ -377,10 +379,14 @@ public final class SearchSession implements AutoCloseable {
                 Integer.toString(analyzerVersion));
     }
 
-    private SearchResult executeUncached(SearchRequest request, SessionPool pool, boolean bounded) {
+    private SearchResult executeUncached(SearchRequest request, SessionPool pool, long deadline) {
+        final boolean bounded = deadline != 0;
         SearchResult result = new SearchResult();
         Analyzer.QueryTokens tokens = Analyzer.analyzeQuery(request.query());
         Set<String> seen = new HashSet<>();
+        if (expired(deadline)) {
+            return result;
+        }
 
         // 语言画像每次查询重读：增量刷新可能新增日语 / 韩语曲目，快照会漏掉读音趟。
         FtsStore.StoreMeta meta;
@@ -394,12 +400,18 @@ public final class SearchSession implements AutoCloseable {
 
         // 主趟：精确表达式（词法 / 拼音 / 首字母）。
         merge(result, seen, SearchQuery.compileMatch(tokens, request.scope(), false), null, request);
+        if (expired(deadline)) {
+            return result;
+        }
 
         if (result.items().size() < request.minExact()) {
             String expression = SearchQuery.compilePinyinLoose(tokens, request.scope());
             if (expression != null) {
                 result.passes().pinyinLoose = 1;
                 merge(result, seen, expression, null, request);
+                if (expired(deadline)) {
+                    return result;
+                }
             }
         }
         if (result.items().size() < request.minExact() && (profile.hasJapanese || profile.hasKorean)) {
@@ -407,6 +419,9 @@ public final class SearchSession implements AutoCloseable {
             if (expression != null) {
                 result.passes().reading = 1;
                 merge(result, seen, expression, SearchQuery.readingSequences(tokens), request);
+                if (expired(deadline)) {
+                    return result;
+                }
             }
         }
         boolean mixedIndexedAndOtherScripts = tokens.hasCjk()
@@ -423,6 +438,9 @@ public final class SearchSession implements AutoCloseable {
                 if (expression != null) {
                     result.passes().crossLingual = 1;
                     merge(result, seen, expression, null, request);
+                    if (expired(deadline)) {
+                        return result;
+                    }
                 }
             }
         }
@@ -437,6 +455,9 @@ public final class SearchSession implements AutoCloseable {
                     SearchQuery.compileFuzzy(tokens, request.scope(),
                             bounded ? null : pool.vocabulary(this), SearchQuery.DEFAULT_MAX_FUZZY_VARIANTS),
                     null, request);
+            if (expired(deadline)) {
+                return result;
+            }
         }
         if (result.items().size() >= request.minExact()) {
             return result;
@@ -463,6 +484,20 @@ public final class SearchSession implements AutoCloseable {
                     null, request);
         }
         return result;
+    }
+
+    private static boolean expired(long deadline) {
+        return deadline != 0 && System.nanoTime() - deadline >= 0;
+    }
+
+    private static boolean interrupted(Exception error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLiteException sqlite
+                    && sqlite.getResultCode() == SQLiteErrorCode.SQLITE_INTERRUPT) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -507,6 +542,10 @@ public final class SearchSession implements AutoCloseable {
         try {
             rows = store.search(expression, request.limit(), request.offset(), request.candidateCap());
         } catch (Exception e) {
+            if (interrupted(e)) {
+                logger.debug("索引查询达到时限: query={}", request.query());
+                return new ArrayList<>();
+            }
             logger.warn("索引查询失败: query={}, error={}", request.query(), e.toString());
             return new ArrayList<>();
         }
@@ -522,6 +561,9 @@ public final class SearchSession implements AutoCloseable {
         try {
             trackIds = store.resolveTrackIds(docIds);
         } catch (Exception e) {
+            if (interrupted(e)) {
+                return new ArrayList<>();
+            }
             logger.warn("命中曲目映射失败: {}", e.toString());
             return new ArrayList<>();
         }

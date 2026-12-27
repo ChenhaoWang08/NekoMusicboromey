@@ -9,6 +9,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SearchSessionSupplementaryTest {
 
@@ -77,6 +78,18 @@ class SearchSessionSupplementaryTest {
                 SearchSession.run(indexPath.toString(), withoutDigit).items().stream()
                         .map(SearchSession.SearchHit::trackId)
                         .toList());
+    }
+
+    @Test
+    void expiredSupplementDeadlineReturnsWithoutRunningIndexQueries() throws Exception {
+        Path indexPath = tempDir.resolve("search-expired.db");
+        buildIndex(indexPath);
+        SearchSession.SearchRequest request = new SearchSession.SearchRequest(
+                "晴天", SearchScope.LYRICS, 80, 0, true, 1,
+                FtsStore.DEFAULT_CANDIDATE_CAP);
+
+        assertTrue(SearchSession.supplement(indexPath.toString(), request,
+                System.nanoTime() - 1).items().isEmpty());
     }
 
     private static void buildIndex(Path indexPath) throws Exception {

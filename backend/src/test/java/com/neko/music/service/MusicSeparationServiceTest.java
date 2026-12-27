@@ -18,8 +18,40 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class MusicSeparationServiceTest {
+
+    @Test
+    void rejectsStaleV4Output() throws Exception {
+        Path root = Files.createTempDirectory("harmony-v4-test");
+        try {
+            Path source = Files.write(root.resolve("track.wav"), new byte[100]);
+            Path vocals = Files.write(root.resolve("vocals-v4.wav"), new byte[100]);
+            Path other = Files.write(root.resolve("accompaniment-v4.wav"), new byte[100]);
+            assertFalse(MusicSeparationService.validV4Cache(source, vocals, other));
+            MusicSeparationService.writeV4Marker(MusicSeparationService.sourceStamp(source), vocals, other);
+            assertTrue(MusicSeparationService.validV4Cache(source, vocals, other));
+            var time = Files.getLastModifiedTime(source);
+            Path fresh = Files.write(root.resolve("replacement"), new byte[100]);
+            Files.setLastModifiedTime(fresh, time);
+            Files.move(fresh, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            assertFalse(MusicSeparationService.validV4Cache(source, vocals, other));
+            MusicSeparationService.writeV4Marker(MusicSeparationService.sourceStamp(source), vocals, other);
+            Files.write(other, new byte[50]);
+            assertFalse(MusicSeparationService.validV4Cache(source, vocals, other));
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    void isolatesWorkerCacheVersions() {
+        assertEquals("v1", MusicSeparationService.workerVersion(""));
+        assertEquals("v1", MusicSeparationService.workerVersion("/tmp/other_harmony_v4.py"));
+        assertEquals("v3", MusicSeparationService.workerVersion("/tmp/harmony_v3.py"));
+        assertEquals("v4", MusicSeparationService.workerVersion("/tmp/harmony_v4.py"));
+    }
 
     @Test
     void acceptsThirtyQueuedTasksWithThreeWorkers() throws Exception {

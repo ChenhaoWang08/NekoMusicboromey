@@ -114,7 +114,8 @@ curl -fsSI http://127.0.0.1:65535/
 
 人声 / 伴奏分离固定使用 Harmony V4（CPU 推理）。运行镜像已安装 Python 3.12 依赖并预取
 HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
-`/opt/neko/harmony_v4/weights/`，或通过 `NEKO_SEPARATION_WORKER`、JVM 参数指定外部部署路径。
+`/opt/neko/harmony_v4/weights/`，或通过 `NEKO_SEPARATION_WORKER` 指向其他目录下带 `weights/`
+子目录的 `harmony_v4.py`。
 分离任务默认并行，仅在可用内存不足以容纳新任务时短暂排队。旧版 V1/V3 引擎及其
 `audio_separation.*` 系统设置已移除。
 

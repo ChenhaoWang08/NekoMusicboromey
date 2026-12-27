@@ -45,9 +45,15 @@ import java.util.stream.Stream;
  */
 public final class MusicSeparationService {
     // 由已有 JVM 工作脚本参数选择引擎，按编码隔离缓存。
-    private static final boolean HARMONY = Path.of(System.getProperty("neko.separation.worker", ""))
-            .endsWith("harmony_v3.py");
-    private static final String CHUNK_VERSION = HARMONY ? "v3" : "v1";
+    private static final String CHUNK_VERSION = workerVersion(System.getProperty("neko.separation.worker", ""));
+    private static final boolean HARMONY = !"v1".equals(CHUNK_VERSION);
+
+    static String workerVersion(String script) {
+        Path path = Path.of(script);
+        if (path.endsWith("harmony_v4.py")) return "v4";
+        return path.endsWith("harmony_v3.py") ? "v3" : "v1";
+    }
+
     private static final String EXTENSION = HARMONY ? ".wav" : ".mp3";
     public static final String VOCALS_FILE = "vocals-" + CHUNK_VERSION + EXTENSION;
     public static final String ACCOMPANIMENT_FILE = "accompaniment-" + CHUNK_VERSION + EXTENSION;

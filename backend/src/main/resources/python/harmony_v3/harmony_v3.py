@@ -39,6 +39,9 @@ class Engine:
             self.mel = models.load_model(self.directory)
         lead = models.separate(x, self.mel)
         aux, _ = models.selective(x, lead, self.predict)
+        return self.combine(x, lead, aux)
+
+    def combine(self, x, lead, aux):
         baseline = recover(x, lead, aux)
         return restore_chorus(x, baseline, aux)
 
@@ -60,10 +63,13 @@ def windows(source, engine, size):
         x = source.read(hi - lo, dtype='float32', always_2d=True)
         if len(x) != hi - lo:
             raise IOError('truncated source')
-        y = engine(x)
+        offset = start - lo
+        if hasattr(engine, "process_block"):
+            y = engine.process_block(x, start, offset, end - start, fade)
+        else:
+            y = engine(x)
         if y.shape != x.shape or not np.isfinite(y).all():
             raise ValueError('invalid vocals')
-        offset = start - lo
         voice = y[offset:offset + end - start]
         if previous is not None:
             n = min(len(previous), len(voice))
@@ -102,7 +108,7 @@ def run(job, engine):
     emit(event='done', totalChunks=count)
 
 
-def main():
+def main(engine_class=Engine):
     parser = argparse.ArgumentParser()
     parser.add_argument('--daemon', action='store_true', required=True)
     parser.add_argument('--model')
@@ -111,7 +117,7 @@ def main():
     os.umask(0o077)
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
-    engine = Engine(Path(__file__).resolve().parent/'weights')
+    engine = engine_class(Path(__file__).resolve().parent/'weights')
     for line in sys.stdin:
         try:
             job = json.loads(line)

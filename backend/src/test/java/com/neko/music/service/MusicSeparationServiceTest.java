@@ -22,6 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MusicSeparationServiceTest {
 
     @Test
+    void isolatesWorkerCacheVersions() {
+        assertEquals("v1", MusicSeparationService.workerVersion(""));
+        assertEquals("v1", MusicSeparationService.workerVersion("/tmp/other_harmony_v4.py"));
+        assertEquals("v3", MusicSeparationService.workerVersion("/tmp/harmony_v3.py"));
+        assertEquals("v4", MusicSeparationService.workerVersion("/tmp/harmony_v4.py"));
+    }
+
+    @Test
     void acceptsThirtyQueuedTasksWithThreeWorkers() throws Exception {
         Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".sh");
         String previousPython = System.getProperty("neko.separation.python");

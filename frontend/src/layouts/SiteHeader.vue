@@ -17,7 +17,9 @@ import API_CONFIG from '@/config/apiConfig.js'
 import SearchText from '@/components/SearchText.vue'
 import { useSearchSuggestions } from '@/composables/useSearchSuggestions.js'
 import NIcon from '@/icons/NIcon.vue'
-import { NInput, NButton, NSkeleton } from '@/ui'
+import { NInput, NButton, NSkeleton, NModal } from '@/ui'
+import { locale } from '@/i18n'
+import { beginLocalLibraryLogout, finishLocalLibraryLogout, refreshLocalLibraryIdentity, localLibraryState } from '@/localLibrary/runtime.js'
 import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
 import { playTrack, playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
 import { logoutUserGlobally } from '@/api/session.js'
@@ -34,6 +36,8 @@ import {
 } from '@/api/notifications.js'
 
 const router = useRouter()
+const showLocalLogout = ref(false)
+const logoutLabel = (zh, en) => String(locale.value).toLowerCase().startsWith('en') ? en : zh
 
 const searchQuery = ref('')
 const searchRoot = ref(null)
@@ -165,8 +169,10 @@ function goToLogin() {
   openAuthDialog('login')
 }
 
-async function logout() {
+async function logout(keepLocal = false) {
+  showLocalLogout.value = false
   const previousToken = localStorage.getItem('userToken')
+  const localTicket = beginLocalLibraryLogout(keepLocal)
   localStorage.removeItem('userToken')
   localStorage.removeItem('userIdToken')
   clearUser()
@@ -176,7 +182,9 @@ async function logout() {
     )
   }
   // 全局退出会跳转 NekoAuth 注销主会话；配置不可用时退回仅吊销当前 access token。
-  const redirected = await logoutUserGlobally(previousToken)
+  const [redirected, localOK] = await Promise.all([logoutUserGlobally(previousToken), finishLocalLibraryLogout(localTicket)])
+  refreshLocalLibraryIdentity()
+  if (localTicket && !localOK) window.alert(logoutLabel('账号已退出，但本机库操作未能确认完成。个人数据默认隐藏；如需彻底清除请清理站点数据。', 'Signed out, but the device-library operation could not be confirmed. Personal data stays hidden; clear site data if needed.'))
   if (!redirected) router.push('/')
 }
 
@@ -322,7 +330,7 @@ onUnmounted(() => {
 
           <NButton size="sm" variant="ghost" icon="list-music" to="/playlists" :title="$t('nav.myPlaylists')" />
           <NButton size="sm" variant="ghost" icon="heart" to="/favorites" :title="$t('nav.myFavorites')" />
-          <NButton size="sm" variant="danger" icon="logout" @click="logout">{{ $t('nav.logout') }}</NButton>
+          <NButton size="sm" variant="danger" icon="logout" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
         </template>
 
         <span v-else-if="isLoggedIn" class="site-header__user-skeleton" aria-hidden="true">
@@ -340,6 +348,15 @@ onUnmounted(() => {
         <NButton v-else variant="primary" icon="login" @click="goToLogin">{{ $t('nav.login') }}</NButton>
       </div>
     </div>
+    <NModal v-model="showLocalLogout" :title="logoutLabel('退出账号', 'Sign out')" size="sm">
+      <p>{{ logoutLabel('保留本机库后，同一浏览器配置的其他操作者也可能看到它；公共设备请选择安全退出。仅保留已完成的同步副本。', 'Anyone using this browser profile may see a retained copy. Use secure sign-out on shared devices. Only completed snapshots are retained.') }}</p>
+      <p v-if="localLibraryState.busy || localLibraryState.error">{{ logoutLabel('本机同步可能尚未完成，保留内容可能不是最新。', 'Local sync may be incomplete; the retained copy may be stale.') }}</p>
+      <template #footer>
+        <NButton variant="ghost" @click="showLocalLogout = false">{{ $t('common.cancel') }}</NButton>
+        <NButton variant="secondary" @click="logout(true)">{{ logoutLabel('退出并保留', 'Sign out and retain') }}</NButton>
+        <NButton variant="danger" @click="logout(false)">{{ logoutLabel('安全退出并清除', 'Secure sign-out and clear') }}</NButton>
+      </template>
+    </NModal>
   </header>
 </template>
 

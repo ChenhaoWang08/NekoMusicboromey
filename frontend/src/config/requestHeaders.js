@@ -6,6 +6,7 @@
 import axios from 'axios'
 import { locale } from '@/i18n'
 import API_CONFIG from './apiConfig.js'
+import { observeLibraryMutation } from '@/localLibrary/runtime.js'
 
 export const ACCEPT_LANGUAGE_HEADER = 'Accept-Language'
 export const AUTHORIZATION_HEADER = 'Authorization'
@@ -72,7 +73,7 @@ function patchFetch() {
       const request = input instanceof Request ? new Request(input, init) : new Request(rawUrl, init)
       const headers = new Headers(request.headers)
       applyBaseRequestHeaders(headers)
-      return previousFetch(new Request(request, { headers }))
+      return observeLibraryMutation(new Request(request, { headers }), previousFetch)
     } catch (error) {
       console.warn('[client] 补客户端基础标头失败，按原请求发送', error)
       return previousFetch(input, init)

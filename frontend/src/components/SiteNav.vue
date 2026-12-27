@@ -8,7 +8,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import NIcon from '@/icons/NIcon.vue'
-import { t } from '@/i18n'
+import { t, locale } from '@/i18n'
 
 const route = useRoute()
 
@@ -18,6 +18,7 @@ const links = computed(() => [
   { to: '/latest', name: 'latest', icon: 'sparkles', label: t('sidebar.latest') },
   { to: '/playlists', name: 'playlists', icon: 'list-music', label: t('sidebar.playlists') },
   { to: '/favorites', name: 'favorites', icon: 'heart', label: t('sidebar.favorites') },
+  { to: '/local-library', name: 'local-library', icon: 'download', label: String(locale.value).toLowerCase().startsWith('en') ? 'Local library' : '本机音乐库' },
   { to: '/lxmusic', name: 'lxmusic', icon: 'file-up', label: t('sidebar.lxmusic') },
   { to: '/tools-lyr', name: 'tools-lyr', icon: 'audio-lines', label: t('sidebar.lyrics') },
   { to: '/download', name: 'download', icon: 'download', label: t('sidebar.download') },

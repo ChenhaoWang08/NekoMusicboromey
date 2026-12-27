@@ -380,6 +380,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
+import { downloadTicket, downloadStillCurrent, rememberDownload } from '@/localLibrary/runtime.js'
 import { createVideoRenderJob, fetchVideoRenderStatus, downloadVideoRenderFile } from '@/api/videoRender.js'
 import { syncUserVipFromPlaylistsApi, USER_VIP_SYNC_EVENT } from '@/utils/userVip.js'
 import { tryOpenMusicDetailInApp } from '@/utils/nativeAppOpen.js'
@@ -1065,11 +1066,15 @@ const fetchFavorites = async () => {
 
 // 下载音乐
 const downloadMusic = async () => {
-  if (currentMusic.value) {
+  const music = currentMusic.value
+  const localTicket = downloadTicket()
+  if (music) {
     try {
       // 使用fetch API获取音乐文件
-      const response = await fetch(await resolveMediaUrl(currentMusic.value.id));
+      const response = await fetch(await resolveMediaUrl(music.id));
+      if (!response.ok) throw new Error(t('track.downloadFailed'))
       const blob = await response.blob();
+      if (!downloadStillCurrent(localTicket)) return
 
       // 从 Content-Type 响应头中提取正确的文件扩展名
       const contentType = response.headers.get('Content-Type') || 'audio/mpeg';
@@ -1079,11 +1084,12 @@ const downloadMusic = async () => {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = currentMusic.value.filename || `${currentMusic.value.title}.${extension}`;
+      link.download = `${music.title}.${extension}`;
 
       // 添加到DOM，点击并移除
       document.body.appendChild(link);
       link.click();
+      rememberDownload(localTicket, music, link.download)
       document.body.removeChild(link);
 
       // 释放URL对象

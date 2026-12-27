@@ -7,6 +7,7 @@
 import { ref, onMounted } from 'vue'
 import API_CONFIG from '@/config/apiConfig.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
+import { downloadTicket, downloadStillCurrent, rememberDownload } from '@/localLibrary/runtime.js'
 import NIcon from '@/icons/NIcon.vue'
 import QualityBadge from '@/components/QualityBadge.vue'
 import { NButton, NCard } from '@/ui'
@@ -66,17 +67,20 @@ function playAll() {
 }
 
 async function downloadMusic(music) {
+  const localTicket = downloadTicket()
   try {
     const downloadUrl = await resolveMediaUrl(music.id)
     const response = await fetch(downloadUrl)
     if (!response.ok) throw new Error(t('track.downloadError'))
     const blob = await response.blob()
+    if (!downloadStillCurrent(localTicket)) return
     const blobUrl = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = blobUrl
     link.download = `${music.title}-${music.artist}.mp3`
     document.body.appendChild(link)
     link.click()
+    rememberDownload(localTicket, music, link.download)
     document.body.removeChild(link)
     URL.revokeObjectURL(blobUrl)
     toast.success(t('track.downloadStarted', { title: music.title }))

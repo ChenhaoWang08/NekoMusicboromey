@@ -6,6 +6,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
+import { downloadTicket, downloadStillCurrent, rememberDownload } from '@/localLibrary/runtime.js'
 import NIcon from '@/icons/NIcon.vue'
 import QualityBadge from '@/components/QualityBadge.vue'
 import { NButton, NCard, NSkeleton } from '@/ui'
@@ -131,6 +132,7 @@ function mapContentTypeToExtension(contentType) {
 }
 
 async function downloadMusic(result) {
+  const localTicket = downloadTicket()
   if (result?.playable === false) {
     toast.error(t('player.notPlayable'))
     return
@@ -138,16 +140,19 @@ async function downloadMusic(result) {
   try {
     const mediaUrl = await resolveMediaUrl(result.id)
     const response = await fetch(mediaUrl)
+    if (!response.ok) throw new Error(t('track.downloadFailed'))
     const blob = await response.blob()
+    if (!downloadStillCurrent(localTicket)) return
     const contentType = response.headers.get('Content-Type') || 'audio/mpeg'
     const extension = mapContentTypeToExtension(contentType)
 
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = result.filename || `${result.title}.${extension}`
+    link.download = `${result.title}.${extension}`
     document.body.appendChild(link)
     link.click()
+    rememberDownload(localTicket, result, link.download)
     document.body.removeChild(link)
     window.URL.revokeObjectURL(url)
   } catch (error) {

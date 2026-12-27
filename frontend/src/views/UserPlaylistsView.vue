@@ -244,6 +244,7 @@ import API_CONFIG from '@/config/apiConfig.js'
 import { openAuthDialog } from '@/composables/useAuthDialog'
 import { applyVipFromPlaylistsResponse } from '@/utils/userVip.js'
 import { getUser } from '@/utils/userStore.js'
+import { captureMutationSession, refreshPlaylistsAfterImport } from '@/localLibrary/runtime.js'
 import { avatarUrl } from '@/utils/userAvatar.js'
 import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
@@ -723,6 +724,7 @@ function statusLabel(status) {
 const startLxmcImport = async () => {
   if (!canStartImport.value || !selectedSourceSummary.value) return
 
+  const localImportSession = captureMutationSession()
   resetImportResult()
   importing.value = true
   importProgress.value = {
@@ -777,6 +779,7 @@ const startLxmcImport = async () => {
       importing.value = false
     }
     if (importSummary.value) {
+      void refreshPlaylistsAfterImport(localImportSession)
       await fetchPlaylists()
     }
   }

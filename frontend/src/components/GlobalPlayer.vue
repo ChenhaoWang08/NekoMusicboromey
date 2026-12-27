@@ -355,6 +355,9 @@ defineProps({
 const toast = useToast()
 
 const router = useRouter()
+let lfmlInvalidated = false
+const lfmlSessionToken = localStorage.getItem('userToken')
+const lfmlPlayerCurrent = () => !lfmlInvalidated && localStorage.getItem('userToken') === lfmlSessionToken
 
 // 从localStorage获取当前播放的音乐信息
 const currentMusic = ref(JSON.parse(localStorage.getItem('currentPlayingMusic')) || null)
@@ -889,6 +892,7 @@ const seekTo = (seconds) => {
  * 因此不会改变既有契约与行为。
  */
 const handlePlayerCommand = (e) => {
+  if (!lfmlPlayerCurrent()) return
   const { action, time, index, track, musicId } = e?.detail || {}
   switch (action) {
     case 'playMusic':
@@ -934,6 +938,7 @@ const handlePlayerCommand = (e) => {
 
 // 更新全局播放器状态
 const updateGlobalPlayerState = () => {
+  if (!lfmlPlayerCurrent()) return
   const state = {
     isPlaying: isPlaying.value,
     currentTime: currentTime.value,
@@ -945,6 +950,7 @@ const updateGlobalPlayerState = () => {
 
 // 广播播放器状态变化
 const broadcastPlayerStateChange = () => {
+  if (!lfmlPlayerCurrent()) return
   // 创建自定义事件来通知播放状态变化。
   // source 标记：GlobalPlayer 自身也监听 playerStateChange（用于响应外部指令），
   // 必须能区分「自己的广播」与「外部指令」，否则处理自己的广播会形成回声，
@@ -1102,7 +1108,7 @@ const clearPlaylist = () => {
  * 注意：底部播放条的显隐由 App 依据 localStorage.currentPlayingMusic 决定，
  * 因此这里必须把它也一并清除，否则列表空了、播放条却仍停在那里。
  */
-const confirmClearPlaylist = () => {
+const confirmClearPlaylist = ({ silent = false } = {}) => {
   // 先停掉正在播放的音频（<audio> 会在 currentMusic 置空后随之卸载）
   pauseAudio()
 
@@ -1138,7 +1144,7 @@ const confirmClearPlaylist = () => {
     navigator.mediaSession.playbackState = 'none'
   }
 
-  toast.success(t('player.playlistCleared'))
+  if (!silent) toast.success(t('player.playlistCleared'))
   showClearConfirm.value = false
 }
 
@@ -1282,6 +1288,7 @@ const playNextInShuffle = (fromEnded = false) => {
 
 // 监听localStorage变化，响应播放音乐的改变
 const handleStorageChange = (e) => {
+  if (!lfmlPlayerCurrent()) return
   if (e.key === 'currentPlayingMusic') {
     // 只有在音乐实际改变时才重置播放器
     const newMusic = e.newValue ? JSON.parse(e.newValue) : null;
@@ -1415,6 +1422,7 @@ let audioSrcSeq = 0
 let audioSrcRetry = 0
 
 const refreshAudioSrc = async (track) => {
+  if (!lfmlPlayerCurrent()) return
   if (!track || track.id == null) {
     audioSrc.value = ''
     return
@@ -1422,11 +1430,11 @@ const refreshAudioSrc = async (track) => {
   const seq = ++audioSrcSeq
   try {
     const url = await resolveMediaUrl(track.id)
-    if (seq !== audioSrcSeq) return
+    if (seq !== audioSrcSeq || !lfmlPlayerCurrent()) return
     audioSrc.value = url
     audioSrcRetry = 0
   } catch (error) {
-    if (seq !== audioSrcSeq) return
+    if (seq !== audioSrcSeq || !lfmlPlayerCurrent()) return
     console.error('[player] 获取播放地址失败', error)
     audioSrc.value = ''
     toast.error(t('player.playUrlFailed'))
@@ -1484,6 +1492,7 @@ const onAudioError = async () => {
  */
 const handleForcePlay = async () => {
   await nextTick()
+  if (!lfmlPlayerCurrent()) return
   const el = audioPlayer.value
   if (!el || !currentMusic.value) return
 
@@ -1523,6 +1532,7 @@ const handleForcePlay = async () => {
  *   - 等 DOM 打完补丁再起播（handleForcePlay），不再手动 load()。
  */
 const switchToTrack = async (track) => {
+  if (!lfmlPlayerCurrent()) return
   if (!track || track.id == null) return
   if (track.playable === false) {
     toast.error(t('player.notPlayable'))
@@ -1563,7 +1573,9 @@ const switchToTrack = async (track) => {
   }
 
   // handleForcePlay 内部会 await nextTick、设置起始时间、恢复音量并起播
+  if (!lfmlPlayerCurrent()) return
   await handleForcePlay()
+  if (!lfmlPlayerCurrent()) return
   void revalidateCurrentTrackPlayability()
 }
 
@@ -1583,7 +1595,7 @@ const revalidateCurrentTrackPlayability = async () => {
       headers: token ? { Authorization: token } : {}
     })
     const data = await response.json()
-    if (String(currentMusic.value?.id) !== musicId || !data?.success || !data.data) return
+    if (!lfmlPlayerCurrent() || String(currentMusic.value?.id) !== musicId || !data?.success || !data.data) return
     if (data.data.playable !== false) return
 
     pauseAudio()
@@ -1613,6 +1625,7 @@ const revalidateCurrentTrackPlayability = async () => {
  * 队列里有就切；没有就取详情补进队列再切。最终都落在 switchToTrack。
  */
 const playMusicById = async (musicId) => {
+  if (!lfmlPlayerCurrent()) return
   if (musicId == null || musicId === '') return
 
   const target = playlist.value.find((item) => String(item?.id) === String(musicId))
@@ -1624,7 +1637,7 @@ const playMusicById = async (musicId) => {
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId}`)
     const data = await response.json()
-    if (!data?.success || !data.data) return
+    if (!lfmlPlayerCurrent() || !data?.success || !data.data) return
     const track = data.data
     if (!playlist.value.some((item) => String(item?.id) === String(track.id))) {
       playlist.value.push(track)
@@ -1641,6 +1654,7 @@ const playMusicById = async (musicId) => {
 
 // 处理自定义播放状态变化事件
 const handlePlayerStateChange = (e) => {
+  if (!lfmlPlayerCurrent()) return
   const state = e.detail;
 
   // 跳过本组件的自身广播：那是「状态通知」，不是「切歌指令」。
@@ -1718,6 +1732,7 @@ const handlePlayerStateChange = (e) => {
 
 // 处理播放列表更新事件
 const handlePlaylistUpdated = (e) => {
+  if (!lfmlPlayerCurrent()) return
   if (e.detail && e.detail.playlist) {
     playlist.value = e.detail.playlist;
     // 同时保存到 localStorage 以确保持久化
@@ -1727,6 +1742,7 @@ const handlePlaylistUpdated = (e) => {
 
 /** 详情页试听片段时暂停底部播放器，避免双路音频与重复请求 */
 const handlePauseGlobalPlayer = () => {
+  if (!lfmlPlayerCurrent()) return
   if (audioPlayer.value && !audioPlayer.value.paused) {
     pauseAudio()
     isPlaying.value = false
@@ -1762,6 +1778,7 @@ onMounted(() => {
   loadPlaylist()
 
   // 监听storage事件，以响应其他标签页的播放变化
+  window.addEventListener('neko-lfml-identity-changed', invalidateLfmlPlayer)
   window.addEventListener('storage', handleStorageChange)
   // 监听自定义事件，以响应播放页面的状态变化
   window.addEventListener('playerStateChange', handlePlayerStateChange)
@@ -1846,6 +1863,7 @@ onMounted(() => {
 // 加载播放列表
 // 处理URL hash变化，响应播放请求
 const handleHashChange = () => {
+  if (!lfmlPlayerCurrent()) return
   const hash = window.location.hash
 
   if (hash.startsWith('#play=')) {
@@ -2014,8 +2032,31 @@ const updateMediaSessionPositionState = () => {
   }
 }
 
+// Invalidate an old account's URLs and pending jobs before a new player mounts.
+function invalidateLfmlPlayer() {
+  if (lfmlInvalidated) return
+  lfmlInvalidated = true
+  audioSrcSeq++
+  abortStemJob()
+  pauseAudio()
+  pauseStemPlayback()
+  stemActive.value = false
+  stemEnabled.value = false
+  stemAccompanimentSrc.value = ''
+  audioSrc.value = ''
+  currentMusic.value = null
+  playlist.value = []
+  isPlaying.value = false
+  isFavorite.value = false
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = null
+    navigator.mediaSession.playbackState = 'none'
+  }
+}
 // 组件卸载时移除事件监听
 onUnmounted(() => {
+  invalidateLfmlPlayer()
+  window.removeEventListener('neko-lfml-identity-changed', invalidateLfmlPlayer)
   abortStemJob()
   pauseStemPlayback()
   if (playabilityTimer) {

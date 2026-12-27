@@ -18,8 +18,9 @@ AUX_SHA = '8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4'
 
 
 class Engine:
-    def __init__(self, directory):
+    def __init__(self, directory, device='cpu'):
         self.directory = directory
+        self.device = torch.device(device)
         self.mel = self.aux = None
 
     def predict(self, block):
@@ -27,19 +28,65 @@ class Engine:
             path = Path(torch.hub.get_dir()) / 'checkpoints' / '955717e8-8726e21a.th'
             if models.digest(path) != AUX_SHA:
                 raise ValueError('unexpected auxiliary model')
-            self.aux = get_model('htdemucs').eval().cpu()
+            self.aux = get_model('htdemucs').eval().to(self.device)
         return models.predict(self.aux, block)
 
     def __call__(self, x):
+        try:
+            return self._call(x)
+        except RuntimeError as error:
+            if self.device.type != 'cuda' or 'out of memory' not in str(error).lower():
+                raise
+            self._fallback_to_cpu()
+            return self._call(x)
+
+    def prepare(self):
+        if self.directory is None:
+            return
+        try:
+            self._prepare()
+        except RuntimeError as error:
+            if self.device.type != 'cuda' or 'out of memory' not in str(error).lower():
+                raise
+            self._fallback_to_cpu()
+            self._prepare()
+
+    def _prepare(self):
+        if self.mel is None:
+            self.mel = models.load_model(self.directory, self.device)
+        if self.aux is None:
+            path = Path(torch.hub.get_dir()) / 'checkpoints' / '955717e8-8726e21a.th'
+            if models.digest(path) != AUX_SHA:
+                raise ValueError('unexpected auxiliary model')
+            self.aux = get_model('htdemucs').eval().to(self.device)
+
+    def _call(self, x):
         if not np.isfinite(x).all():
             raise ValueError('non-finite input')
         if not np.any(x):
             return np.zeros_like(x)
         if self.mel is None:
-            self.mel = models.load_model(self.directory)
+            self.mel = models.load_model(self.directory, self.device)
         lead = models.separate(x, self.mel)
         aux, _ = models.selective(x, lead, self.predict)
         return self.combine(x, lead, aux)
+
+    def _fallback_to_cpu(self):
+        print('CUDA 显存不足，Harmony V4 回退 CPU', file=sys.stderr, flush=True)
+        self.device = torch.device('cpu')
+        if self.mel is not None:
+            self.mel = self.mel.to('cpu')
+        if self.aux is not None:
+            self.aux = self.aux.to('cpu')
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+        try:
+            import gpu_budget
+            gpu_budget.release()
+        except Exception:
+            pass
 
     def combine(self, x, lead, aux):
         baseline = recover(x, lead, aux)
@@ -91,7 +138,14 @@ def run(job, engine):
             raise ValueError('invalid audio')
         revision = getattr(engine, 'revision', None)
         meta = {'revision': revision} if revision else {}
-        emit(event='start', totalChunks=count, sampleRate=RATE, device='cpu', **meta,
+        prepare = getattr(engine, 'prepare', None)
+        if prepare is not None:
+            prepare()
+        device = getattr(engine, 'device', None)
+        device_name = str(device).split(':', 1)[0] if device is not None else 'cpu'
+        if device_name not in ('cpu', 'cuda'):
+            device_name = 'cpu'
+        emit(event='start', totalChunks=count, sampleRate=RATE, device=device_name, **meta,
              chunkSeconds=size/RATE)
         with sf.SoundFile(folder/'vocals.wav', **opts) as v, sf.SoundFile(folder/'accompaniment.wav', **opts) as a:
             for index, (start, voice, other) in enumerate(windows(src, engine, size)):
@@ -116,14 +170,18 @@ def main(engine_class=Engine, weights_dir=None):
     parser.add_argument('--daemon', action='store_true', required=True)
     parser.add_argument('--model')
     parser.add_argument('--weights-dir')
+    parser.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='auto')
     args = parser.parse_args()
     os.umask(0o077)
-    torch.set_num_threads(4)
+    threads = max(1, int(os.environ.get('NEKO_HARMONY_V4_THREADS', '8')))
+    torch.set_num_threads(threads)
     torch.set_num_interop_threads(1)
+    from gpu_budget import select_device
+    device = select_device(args.device)
     directory = (Path(weights_dir or args.weights_dir).resolve()
                  if (weights_dir or args.weights_dir)
                  else Path(__file__).resolve().parent/'weights')
-    engine = engine_class(directory)
+    engine = engine_class(directory, device=device)
     for line in sys.stdin:
         try:
             job = json.loads(line)

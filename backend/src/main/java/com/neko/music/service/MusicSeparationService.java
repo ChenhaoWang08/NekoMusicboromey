@@ -66,7 +66,8 @@ public final class MusicSeparationService {
     private static final Pattern STORED_CHUNK_PATTERN =
             Pattern.compile("(?:vocals|accompaniment)-" + CHUNK_VERSION + "-\\d{3}" + Pattern.quote(EXTENSION));
     private static final List<String> WORKER_RESOURCES = List.of(
-            "harmony_v4.py", "engine.py", "models.py", "fusion.py");
+            "harmony_v4.py", "engine.py", "models.py", "fusion.py", "gpu_budget.py");
+    private static final String SEPARATION_DEVICE = configuredDevice();
 
     private static final ConcurrentMap<Integer, Job> JOBS = new ConcurrentHashMap<>();
     private static final ConcurrentLinkedDeque<PersistentWorker> IDLE_WORKERS = new ConcurrentLinkedDeque<>();
@@ -86,6 +87,11 @@ public final class MusicSeparationService {
     static volatile MemoryBudget memoryBudget = MemoryBudget.system();
 
     private MusicSeparationService() {
+    }
+
+    private static String configuredDevice() {
+        String value = System.getProperty("neko.separation.device", "auto").trim();
+        return value.isEmpty() ? "auto" : value;
     }
 
     /** 兼容原有同步调用：等待整首完成并返回两条完整媒体文件。 */
@@ -277,15 +283,19 @@ public final class MusicSeparationService {
             String type = event.has("event") ? event.get("event").getAsString() : "";
             switch (type) {
                 case "start" -> {
+                    String reportedDevice = event.has("device")
+                            ? event.get("device").getAsString() : "";
                     if (counters[0] != 0 || !event.has("revision")
                             || !REVISION.equals(event.get("revision").getAsString())
-                            || !"cpu".equals(event.get("device").getAsString())
+                            || !("cpu".equals(reportedDevice) || "cuda".equals(reportedDevice))
                             || event.get("sampleRate").getAsInt() != 44100
                             || event.get("chunkSeconds").getAsDouble() != CHUNK_SECONDS) {
                         throw new IllegalStateException("V4 工作进程版本或参数不符");
                     }
                     counters[0] = event.get("totalChunks").getAsInt();
-                    job.meta(counters[0], 44100, "cpu", CHUNK_SECONDS);
+                    job.meta(counters[0], 44100, reportedDevice, CHUNK_SECONDS);
+                    logger.info("Harmony V4 分离开始 musicId={} device={} chunks={}",
+                            job.musicId, reportedDevice, counters[0]);
                 }
                 case "chunk" -> {
                     int index = event.get("index").getAsInt();
@@ -423,7 +433,9 @@ public final class MusicSeparationService {
     }
 
     private static void releaseWorker(PersistentWorker worker, boolean healthy) {
-        if (!healthy) {
+        // GPU 进程使用 1.7 GiB 级显存且显存可能与同机其他服务共享，任务后立即释放；
+        // auto 模式也不保留 CPU 空闲进程，让下个任务重新判断是否可使用 GPU。
+        if (!healthy || !"cpu".equals(worker.device) || !"cpu".equals(SEPARATION_DEVICE)) {
             worker.close();
             return;
         }
@@ -446,6 +458,7 @@ public final class MusicSeparationService {
         private BufferedReader output;
         private TailBuffer stderr;
         private String fingerprint = "";
+        private String device = "cpu";
 
         private synchronized void execute(JsonObject command, Consumer<JsonObject> handler) throws IOException {
             ensureStarted();
@@ -468,6 +481,9 @@ public final class MusicSeparationService {
                         throw new IOException("无法解析人声伴奏分离输出", e);
                     }
                     String type = event.has("event") ? event.get("event").getAsString() : "";
+                    if ("start".equals(type) && event.has("device")) {
+                        device = event.get("device").getAsString();
+                    }
                     if ("error".equals(type)) {
                         throw new IOException(event.has("message")
                                 ? event.get("message").getAsString()
@@ -504,7 +520,7 @@ public final class MusicSeparationService {
             String python = System.getProperty("neko.separation.python", "python3");
             Path script = resolveWorkerScript();
             String weights = System.getProperty("neko.separation.weights", "").trim();
-            String wanted = python + "\n" + script + "\n" + weights;
+            String wanted = python + "\n" + script + "\n" + weights + "\n" + SEPARATION_DEVICE;
             if (process != null && process.isAlive() && wanted.equals(fingerprint)) {
                 return;
             }
@@ -521,10 +537,15 @@ public final class MusicSeparationService {
                 command.add("--weights-dir");
                 command.add(weights);
             }
+            if (!SEPARATION_DEVICE.isEmpty()) {
+                command.add("--device");
+                command.add(SEPARATION_DEVICE);
+            }
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.environment().putIfAbsent("OPENBLAS_NUM_THREADS", "1");
-            pb.environment().putIfAbsent("OMP_NUM_THREADS", "4");
-            pb.environment().putIfAbsent("MKL_NUM_THREADS", "4");
+            pb.environment().putIfAbsent("OMP_NUM_THREADS", "8");
+            pb.environment().putIfAbsent("MKL_NUM_THREADS", "8");
+            pb.environment().putIfAbsent("NEKO_HARMONY_V4_THREADS", "8");
             try {
                 process = pb.start();
             } catch (IOException e) {
@@ -596,6 +617,7 @@ public final class MusicSeparationService {
             output = null;
             stderr = null;
             fingerprint = "";
+            device = "cpu";
         }
     }
 

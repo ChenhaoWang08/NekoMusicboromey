@@ -18,27 +18,6 @@ RUN npm run build -- --outDir /site
 
 
 # =========================
-# Harmony V4 推理环境
-# =========================
-FROM python:3.12-slim-bookworm AS separation
-
-ENV TORCH_HOME=/opt/neko/torch-cache \
-    HF_HOME=/opt/neko/hf-cache
-
-RUN python -m venv /opt/neko/venv \
-    && /opt/neko/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/neko/venv/bin/pip install --no-cache-dir \
-        --index-url https://download.pytorch.org/whl/cpu \
-        torch==2.6.0+cpu torchaudio==2.6.0+cpu \
-    && /opt/neko/venv/bin/pip install --no-cache-dir \
-        demucs==4.0.1 soundfile==0.14.0 numpy==2.5.5 scipy==1.18.1 \
-        audio-separator==0.49.2 rotary-embedding-torch==0.6.5 \
-        PyYAML==6.0.5 einops==0.8.2 \
-    && /opt/neko/venv/bin/python -c \
-        "from demucs.pretrained import get_model; get_model('htdemucs')"
-
-
-# =========================
 # Rust 声纹引擎构建阶段
 # =========================
 FROM rust:1.100-bookworm AS recognition
@@ -108,23 +87,27 @@ FROM debian:13-slim
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 libsndfile1 libstdc++6 python3 \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 libsndfile1 libstdc++6 python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=jdk /opt/java /opt/java
 COPY --from=builder /build/target/backend-1.0-SNAPSHOT.jar /opt/neko/backend.jar
 COPY --from=builder /build/src/main/resources/python/harmony_v4 /opt/neko/harmony_v4
-COPY --from=separation /usr/local /opt/neko/python312
-COPY --from=separation /opt/neko/venv /opt/neko/venv
-COPY --from=separation /opt/neko/torch-cache /opt/neko/torch-cache
 COPY backend/docker-entrypoint.sh /usr/local/bin/neko-entrypoint.sh
 RUN set -eux; \
     chmod 0755 /usr/local/bin/neko-entrypoint.sh; \
-    sed -i 's#^home = .*#home = /opt/neko/python312/bin#' /opt/neko/venv/pyvenv.cfg; \
-    ln -sfn /opt/neko/python312/bin/python3.12 /opt/neko/venv/bin/python; \
-    ln -sfn python /opt/neko/venv/bin/python3; \
-    ln -sfn python /opt/neko/venv/bin/python3.12; \
-    grep -IlZ '^#!.*python' /opt/neko/venv/bin/* | xargs -0 -r sed -i '1s|^#!.*|#!/opt/neko/venv/bin/python|'; \
+    python3 -m venv /opt/neko/venv; \
+    /opt/neko/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    /opt/neko/venv/bin/pip install --no-cache-dir \
+        --index-url https://download.pytorch.org/whl/cu130 \
+        torch==2.14.1+cu130 torchaudio==2.11.0+cu130; \
+    /opt/neko/venv/bin/pip install --no-cache-dir \
+        demucs==4.1.0 soundfile==0.14.0 numpy==2.5.5 scipy==1.18.1 \
+        librosa==1.0.1 beartype==0.18.5 PyYAML==6.0.5 einops==0.8.2; \
+    /opt/neko/venv/bin/pip install --no-cache-dir --no-deps \
+        audio-separator==0.49.2 rotary-embedding-torch==0.6.5; \
+    /opt/neko/venv/bin/python -c \
+        "from demucs.pretrained import get_model; get_model('htdemucs')"; \
     mkdir -p /opt/neko/harmony_v4/weights; \
     chmod a-w /opt/neko/harmony_v4/*.py
 

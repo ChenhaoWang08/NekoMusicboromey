@@ -112,10 +112,10 @@ curl -fsSI http://127.0.0.1:65535/
 `/opt/neko/backend.jar`。因此把生产目录挂载到 `/app` 时，可以直接使用目录里的
 `backend-1.0-SNAPSHOT.jar`，不会再被旧入口路径覆盖。
 
-人声 / 伴奏分离固定使用 Harmony V4（CPU 推理）。运行镜像已安装 Python 3.12 依赖并预取
+人声 / 伴奏分离固定使用 Harmony V4。运行镜像已安装 CUDA/CPU 兼容依赖并预取
 HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 `/opt/neko/harmony_v4/weights/`，或通过 `NEKO_SEPARATION_WORKER` 指向其他目录下带 `weights/`
-子目录的 `harmony_v4.py`。
+子目录的 `harmony_v4.py`。CUDA 与显存预算允许时自动使用 GPU FP32，显存不足时回退 CPU 八线程。
 分离任务默认并行，仅在可用内存不足以容纳新任务时短暂排队。旧版 V1/V3 引擎及其
 `audio_separation.*` 系统设置已移除。
 

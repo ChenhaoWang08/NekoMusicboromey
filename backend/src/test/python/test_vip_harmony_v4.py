@@ -5,8 +5,10 @@ from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
+import torch
 
 import engine as worker
+import gpu_budget
 import harmony_v4 as v4
 from fusion import recover, restore_chorus
 from models import RATE as R, selective, separate
@@ -136,6 +138,7 @@ class HarmonyV4Test(unittest.TestCase):
                 v4.base.run(dict(input=src, outputDir=folder, chunkSeconds=10), engine)
             events = [call.kwargs for call in send.call_args_list]
             self.assertEqual(events[0]['revision'], 'harmony-v4-r2')
+            self.assertEqual(events[0]['device'], 'cpu')
             self.assertEqual(events[-1], dict(event='done', totalChunks=2, degraded=False))
             self.assertEqual(sf.info(Path(folder) / 'vocals-001.wav').frames, 37)
             self.assertIsNone(engine.mel)
@@ -153,3 +156,28 @@ class HarmonyV4Test(unittest.TestCase):
             rank.assert_not_called()
             self.assertEqual(engine.used, 1)
             np.testing.assert_array_equal(y, x)
+
+
+class GpuBudgetTest(unittest.TestCase):
+    def test_explicit_cpu(self):
+        self.assertEqual(gpu_budget.select_device('cpu'), 'cpu')
+
+    def test_gpu_reservation_and_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(gpu_budget, 'GPU_DIR', Path(folder)), \
+                 patch.object(gpu_budget, 'GPU_MAX_WORKERS', 1), \
+                 patch.object(gpu_budget, '_free_vram_mib', return_value=6000), \
+                 patch.object(torch.version, 'cuda', '13.0'), \
+                 patch.object(torch.cuda, 'is_available', return_value=True):
+                self.assertEqual(gpu_budget.select_device('auto'), 'cuda')
+                self.assertTrue(list(Path(folder).glob('*.resv')))
+                self.assertEqual(gpu_budget.select_device('auto'), 'cpu')
+                gpu_budget.release()
+                self.assertFalse(list(Path(folder).glob('*.resv')))
+
+    def test_insufficient_vram_falls_back_to_cpu(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(gpu_budget, 'GPU_DIR', Path(folder)), \
+                 patch.object(gpu_budget, '_free_vram_mib', return_value=1024), \
+                 patch.object(torch.version, 'cuda', '13.0'):
+                self.assertEqual(gpu_budget.select_device('auto'), 'cpu')

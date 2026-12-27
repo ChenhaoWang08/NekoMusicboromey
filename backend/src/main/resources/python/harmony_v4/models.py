@@ -20,7 +20,7 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def load_model(directory):
+def load_model(directory, device='cpu'):
     checkpoint = directory / 'mel.ckpt.verified'
     config = directory / 'mel.yaml'
     if digest(config) != CONFIG or digest(checkpoint) != WEIGHT:
@@ -42,17 +42,19 @@ def load_model(directory):
     state = torch.load(checkpoint, map_location='cpu', weights_only=True, mmap=True)
     network = MelBandRoformer(**kw)
     network.load_state_dict(state.get('state_dict', state), strict=True, assign=True)
-    return network.eval()
+    return network.to(device).eval()
 
 
 @torch.inference_mode()
 def separate(pcm, network):
     # 只分配一个带上下文的分析窗。交叉区的乘加及两次相减与盲听参考一致。
-    x = torch.from_numpy(np.ascontiguousarray(pcm.T))
+    device = (next(network.parameters()).device
+              if hasattr(network, 'parameters') else torch.device('cpu'))
+    x = torch.from_numpy(np.ascontiguousarray(pcm.T)).to(device)
     out = torch.zeros_like(x)
-    block = torch.zeros((2, WINDOW))
-    w = torch.ones(WINDOW)
-    w[:CROSS] = torch.linspace(0, 1, CROSS)
+    block = torch.zeros((2, WINDOW), device=device)
+    w = torch.ones(WINDOW, device=device)
+    w[:CROSS] = torch.linspace(0, 1, CROSS, device=device)
     w[-CROSS:] = 1 - w[:CROSS]
     for pos in range(0, len(pcm), WINDOW - CROSS):
         start = pos - CROSS // 2
@@ -70,7 +72,7 @@ def separate(pcm, network):
         if pos + WINDOW - CROSS >= len(pcm):
             weights[max(0, start + WINDOW - CROSS - lo):] = 1
         out[:, lo:hi] += (block[:, valid] - lead[:, valid]) * weights
-    return (x - out).T.contiguous().numpy()
+    return (x - out).T.contiguous().cpu().numpy()
 
 
 

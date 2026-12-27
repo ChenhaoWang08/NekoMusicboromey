@@ -89,7 +89,9 @@ def run(job, engine):
         count = (len(src) + size - 1) // size
         if not 1 <= count <= 1000 or src.channels != 2 or src.samplerate != RATE:
             raise ValueError('invalid audio')
-        emit(event='start', totalChunks=count, sampleRate=RATE, device='cpu',
+        revision = getattr(engine, 'revision', None)
+        meta = {'revision': revision} if revision else {}
+        emit(event='start', totalChunks=count, sampleRate=RATE, device='cpu', **meta,
              fp16=False, chunkSeconds=size/RATE)
         with sf.SoundFile(folder/'vocals.wav', **opts) as v, sf.SoundFile(folder/'accompaniment.wav', **opts) as a:
             for index, (start, voice, other) in enumerate(windows(src, engine, size)):
@@ -105,7 +107,8 @@ def run(job, engine):
         for name in ('vocals.wav', 'accompaniment.wav'):
             if sf.info(folder/name).frames != len(src):
                 raise IOError('incomplete output')
-    emit(event='done', totalChunks=count)
+    status = {'degraded': engine.degraded} if revision else {}
+    emit(event='done', totalChunks=count, **status)
 
 
 def main(engine_class=Engine):

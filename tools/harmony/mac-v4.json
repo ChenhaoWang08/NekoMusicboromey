@@ -1,0 +1,25 @@
+{
+  "party": {
+    "source_sha256": "9335ed29f8477db4206dfa67bf0401b307acc620ab10a8db7b491b4d0d07fbfd",
+    "vocals_sha256": "8fed80b83261616dee552b44d778d7f54640bde4a1440180ac8ccab928c88b8f",
+    "chunks": [
+      "d29d9af382b8f467a1a07fbaf02b5aa05b52b490cb426bd01e20ca198787a717",
+      "624aed7b78302201afa708e8643ccc9a844416ccd7de4ff25690e621d6fb2f81",
+      "4f6974f481bb497b67f12dda66fb34b1a296e577757222ae01deffb1d405d135"
+    ]
+  },
+  "serenade": {
+    "source_sha256": "e1290d9eb29a194fcc28d49fc7cc7fb645784bcf971c906d13c30d1e9af6938c",
+    "vocals_sha256": "f0a164661ef3a04f497641e716918b8dbe7f46b85d3ae4a566926cddf648eaab",
+    "chunks": [
+      "f0a164661ef3a04f497641e716918b8dbe7f46b85d3ae4a566926cddf648eaab"
+    ]
+  },
+  "queen": {
+    "source_sha256": "355c36e5d59eb97225a50a67a909a809ca7484522dbd983f178b409efa612025",
+    "vocals_sha256": "f488ae6abbc45fb8e61fbcd33ef03e2e718f65b493b9722866c7ba006e2f1304",
+    "chunks": [
+      "f488ae6abbc45fb8e61fbcd33ef03e2e718f65b493b9722866c7ba006e2f1304"
+    ]
+  }
+}

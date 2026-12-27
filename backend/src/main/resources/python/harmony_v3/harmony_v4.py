@@ -78,9 +78,14 @@ def correction(old, alt):
 
 
 class AdaptiveEngine(v3.Engine):
+    revision = 'harmony-v4-r2'
+    degraded = False
+    limit = 0
+
     def process_block(self, x, start, offset, length, fade):
         if start == 0:
             self.used = 0
+            self.degraded = False
         self.origin = start - offset
         self.left = offset + (fade if start else 0)
         self.right = offset + length
@@ -101,7 +106,10 @@ class AdaptiveEngine(v3.Engine):
             s = slice(end - STEP, end)
             return score(x[s], lead[s], aux[s])
 
-        for end in sorted(ends, key=rank, reverse=True)[:self.limit]:
+        # 预算充足时排序不影响互不相交的窗口，跳过 FFT 和模型分歧计算。
+        if len(ends) > self.limit:
+            ends = sorted(ends, key=rank, reverse=True)[:self.limit]
+        for end in ends:
             self.used += 1
             try:
                 alt = separate(x[end - CONTEXT:end], self.mel)
@@ -113,6 +121,7 @@ class AdaptiveEngine(v3.Engine):
                     raise ValueError('invalid correction')
                 voice[region] += change
             except (ValueError, RuntimeError, FloatingPointError) as error:
+                self.degraded = True
                 print('短窗口复算失败，保留原结果', type(error).__name__, file=sys.stderr)
         return voice
 

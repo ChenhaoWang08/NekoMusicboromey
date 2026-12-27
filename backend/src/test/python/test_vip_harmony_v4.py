@@ -52,6 +52,9 @@ class HarmonyV4Test(unittest.TestCase):
             np.testing.assert_array_equal(y, x)
             y = engine.process_block(x, 0, 0, len(x) - 2*R, 0)
             self.assertEqual(retry.call_count, 1)
+            self.assertTrue(engine.degraded)
+            engine.process_block(x, 0, 0, len(x), 0)
+            self.assertFalse(engine.degraded)
             np.testing.assert_array_equal(y, x)
 
     def test_streaming_context_and_budget_reset(self):
@@ -75,3 +78,34 @@ class HarmonyV4Test(unittest.TestCase):
             again = engine.process_block(x[:47*R], 0, 0, 45*R, R//2)
             np.testing.assert_array_equal(first, again)
             self.assertEqual(engine.used, 2)
+
+    def test_v4_protocol_and_partial_tail(self):
+        import tempfile
+        from pathlib import Path
+        import soundfile as sf
+
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / 'input.wav'
+            sf.write(src, np.zeros((10*R + 37, 2), 'f'), R, subtype='FLOAT')
+            engine = v4.AdaptiveEngine(None)
+            with patch.object(v4.v3, 'emit') as send:
+                v4.v3.run(dict(input=src, outputDir=folder, chunkSeconds=10), engine)
+            events = [call.kwargs for call in send.call_args_list]
+            self.assertEqual(events[0]['revision'], 'harmony-v4-r2')
+            self.assertEqual(events[-1], dict(event='done', totalChunks=2, degraded=False))
+            self.assertEqual(sf.info(Path(folder) / 'vocals-001.wav').frames, 37)
+            self.assertIsNone(engine.mel)
+
+    def test_skip_ranking_under_budget(self):
+        engine = v4.AdaptiveEngine(None)
+        engine.mel = object()
+        x = np.full((15*R, 2), .2, 'f')
+        with patch.object(v4.v3.models, 'separate', return_value=x), \
+             patch.object(v4.v3.models, 'selective', return_value=(x, None)), \
+             patch.object(v4.v3, 'recover', return_value=x), \
+             patch.object(v4, 'score') as rank, \
+             patch.object(v4, 'separate', side_effect=lambda z, net: z):
+            y = engine.process_block(x, 0, 0, 13*R, 0)
+            rank.assert_not_called()
+            self.assertEqual(engine.used, 1)
+            np.testing.assert_array_equal(y, x)

@@ -3,6 +3,7 @@
 import atexit
 import os
 import subprocess
+import time
 from pathlib import Path
 
 try:
@@ -13,7 +14,8 @@ except ImportError:  # Windows 等无 fcntl 环境直接使用 CPU。
 
 GPU_RESERVED_MIB = max(1024, int(os.environ.get('NEKO_HARMONY_V4_GPU_RESERVE_MIB', '2304')))
 GPU_ADMIT_MIB = max(1024, int(os.environ.get('NEKO_HARMONY_V4_GPU_ADMIT_MIB', '2800')))
-GPU_MAX_WORKERS = max(1, int(os.environ.get('NEKO_HARMONY_V4_GPU_WORKERS', '1')))
+GPU_MAX_WORKERS = max(1, int(os.environ.get('NEKO_HARMONY_V4_GPU_WORKERS', '2')))
+GPU_WAIT_SECONDS = max(0.0, float(os.environ.get('NEKO_HARMONY_V4_GPU_WAIT_SECONDS', '600')))
 GPU_DIR = Path(os.environ.get('NEKO_HARMONY_V4_GPU_DIR', '/tmp/.neko/harmony-v4-gpu'))
 _reservation = None
 
@@ -95,33 +97,46 @@ def select_device(requested='auto'):
             raise RuntimeError('当前平台无法协调 CUDA 进程')
         return 'cpu'
 
-    free_mib = _free_vram_mib()
-    if free_mib is None:
-        if requested == 'cuda':
-            raise RuntimeError('无法读取 CUDA 可用显存')
-        return 'cpu'
-
     global _reservation
-    GPU_DIR.mkdir(parents=True, exist_ok=True)
-    with open(GPU_DIR / 'global.lock', 'a+', encoding='ascii') as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        active = _prune_reservations_locked()
-        can_admit = (
-            len(active) < GPU_MAX_WORKERS
-            and free_mib - len(active) * GPU_RESERVED_MIB >= GPU_ADMIT_MIB
-        )
-        if not can_admit:
+    deadline = time.monotonic() + GPU_WAIT_SECONDS
+    while True:
+        free_mib = _free_vram_mib()
+        if free_mib is None:
             if requested == 'cuda':
-                raise RuntimeError(
-                    f'CUDA 显存不足或已有 {len(active)} 个分离进程: free={free_mib}MiB'
-                )
+                raise RuntimeError('无法读取 CUDA 可用显存')
             return 'cpu'
-        if not torch.cuda.is_available():
-            if requested == 'cuda':
-                raise RuntimeError('CUDA 驱动不可用')
-            return 'cpu'
-        reservation = GPU_DIR / f'{os.getpid()}.resv'
-        reservation.write_text(str(GPU_RESERVED_MIB), encoding='ascii')
-        _reservation = reservation
-        atexit.register(_release_reservation)
-        return 'cuda'
+
+        GPU_DIR.mkdir(parents=True, exist_ok=True)
+        with open(GPU_DIR / 'global.lock', 'a+', encoding='ascii') as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            active = _prune_reservations_locked()
+            can_admit = (
+                len(active) < GPU_MAX_WORKERS
+                and free_mib - len(active) * GPU_RESERVED_MIB >= GPU_ADMIT_MIB
+            )
+            gpu_healthy = free_mib + len(active) * GPU_RESERVED_MIB >= GPU_ADMIT_MIB
+            if can_admit:
+                if not torch.cuda.is_available():
+                    if requested == 'cuda':
+                        raise RuntimeError('CUDA 驱动不可用')
+                    return 'cpu'
+                reservation = GPU_DIR / f'{os.getpid()}.resv'
+                reservation.write_text(str(GPU_RESERVED_MIB), encoding='ascii')
+                _reservation = reservation
+                atexit.register(_release_reservation)
+                return 'cuda'
+            # GPU 本身仍然健康、只是槽位被其他 Harmony 任务占用时等待；
+            # 显存确实紧张（例如同机其他服务占满）则立即回退 CPU。
+            if not gpu_healthy:
+                if requested == 'cuda':
+                    raise RuntimeError(
+                        f'CUDA 显存不足: free={free_mib}MiB active={len(active)}'
+                    )
+                return 'cpu'
+            if time.monotonic() >= deadline:
+                if requested == 'cuda':
+                    raise RuntimeError(
+                        f'等待 CUDA 槽位超时: free={free_mib}MiB active={len(active)}'
+                    )
+                return 'cpu'
+        time.sleep(0.5)

@@ -166,6 +166,7 @@ class GpuBudgetTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(gpu_budget, 'GPU_DIR', Path(folder)), \
                  patch.object(gpu_budget, 'GPU_MAX_WORKERS', 1), \
+                 patch.object(gpu_budget, 'GPU_WAIT_SECONDS', 0), \
                  patch.object(gpu_budget, '_free_vram_mib', return_value=6000), \
                  patch.object(torch.version, 'cuda', '13.0'), \
                  patch.object(torch.cuda, 'is_available', return_value=True):

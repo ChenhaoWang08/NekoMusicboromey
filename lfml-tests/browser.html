@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>LFML real IndexedDB harness</title><body><pre id="state"></pre><script type="module">
+import { LocalProfileController } from '../frontend/src/localLibrary/controller.js'
+import { LocalLibraryStore } from '../frontend/src/localLibrary/store.js'
+import { createLibraryApi } from '../frontend/src/localLibrary/api.js'
+const auth = () => localStorage.getItem('test-auth-token')
+const controller = new LocalProfileController({ serverKey: location.origin, api: createLibraryApi(location.origin),
+  store: new LocalLibraryStore(), getToken: auth,
+  hasAuthHint: () => localStorage.getItem('test-auth-hint') === 'yes',
+  onChange: state => document.getElementById('state').textContent = JSON.stringify(state) })
+window.controller = controller
+window.addEventListener('storage', e => {
+  if (e.key === 'test-auth-token' || e.key === controller.pointerKey || e.key === 'test-auth-hint' || !e.key) {
+    void controller.refreshIdentity()
+  }
+})
+window.login = async token => { localStorage.setItem('test-auth-token', token); await controller.refreshIdentity() }
+window.logout = async keep => { const ticket = controller.beginLogout(keep); localStorage.removeItem('test-auth-token'); return controller.finishLogout(ticket) }
+window.revoke = async () => { localStorage.removeItem('test-auth-token'); await controller.refreshIdentity() }
+window.state = () => controller.state
+window.ready = controller.start()
+</script></body></html>

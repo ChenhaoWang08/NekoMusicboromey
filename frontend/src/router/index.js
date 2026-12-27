@@ -237,6 +237,12 @@ const router = createRouter({
       }
     },
     {
+      path: '/local-library',
+      name: 'local-library',
+      component: () => import('@/views/LocalLibraryView.vue'),
+      meta: { title: '本机音乐库 - Neko歌姬计划', description: '本机音乐库' }
+    },
+    {
       path: '/favorites',
       name: 'favorites',
       component: () => import('@/views/UserFavoritesView.vue'),
@@ -541,7 +547,7 @@ const router = createRouter({
 // 真正的「拉起 App」由 src/utils/nativeAppOpen.js 负责。
 /** 账号私有页与后台不参与收录，避免登录页 / 空列表页被索引进结果 */
 const NOINDEX_PREFIXES = [
-  '/admin', '/favorites', '/playlists', '/account', '/vip', '/upload',
+  '/admin', '/favorites', '/playlists', '/local-library', '/account', '/vip', '/upload',
   '/lyrics-report',
   '/notifications', '/playlist/create', '/forgot-password', '/login', '/register',
   '/sso', '/together',

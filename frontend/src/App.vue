@@ -21,8 +21,13 @@ import AuthDialog from './components/AuthDialog.vue'
 import PwaUpdateBanner from './components/PwaUpdateBanner.vue'
 import { isMobileDevice } from './utils/mobile.js'
 import { usePlaybackBridge } from './composables/usePlaybackBridge'
+import { useAuth } from './composables/useAuth'
+import LocalLibraryView from './views/LocalLibraryView.vue'
+import { localLibraryIdentityVersion } from './localLibrary/runtime.js'
 
 const route = useRoute()
+const { token: libraryAuthToken } = useAuth()
+const showLocalLibrary = computed(() => !libraryAuthToken.value && ['favorites', 'playlists'].includes(route.name))
 
 /**
  * 全局挂载播放状态桥：让任意页面都能读到统一的「正在播放」快照
@@ -181,7 +186,8 @@ onUnmounted(() => {
     <MobileAppBanner v-if="showAppBanner" />
 
     <main :class="{ 'main--flush': isFlushMain }">
-      <RouterView />
+      <LocalLibraryView v-if="showLocalLibrary" :key="localLibraryIdentityVersion" />
+      <RouterView v-else :key="localLibraryIdentityVersion" />
     </main>
 
     <div
@@ -198,7 +204,7 @@ onUnmounted(() => {
       :class="{ 'app-player--hidden': !hasTrack || isDownloadPage || isTogetherLaunchPage || isPlayerPage || isLyricsToolPage }"
     >
       <!-- 不能 v-if 卸载：<audio> 是唯一播放源，卸载即打断播放（含下载页） -->
-      <GlobalPlayer :chrome-dark="isChromeDarkShell" />
+      <GlobalPlayer :key="localLibraryIdentityVersion" :chrome-dark="isChromeDarkShell" />
     </div>
   </div>
 </template>

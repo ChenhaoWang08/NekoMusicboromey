@@ -11,6 +11,7 @@ import 'vue-toastification/dist/index.css'
 import { installBenignPlayAbortGuard } from './utils/benignPlayAbort'
 import { clearUser, getToken, setUser } from './utils/userStore.js'
 import { initPwa } from './composables/usePwa.js'
+import { initLocalLibrary } from './localLibrary/runtime.js'
 import { installI18n, t } from './i18n'
 import API_CONFIG from './config/apiConfig.js'
 
@@ -189,6 +190,7 @@ async function validateSharedSession() {
       credentials: 'include',
       cache: 'no-store',
     })
+    if (getToken() !== token) return false
     if (response.status === 401 || response.status === 403) {
       clearLocalSession()
       // 本地共享令牌可能因 Redis 重启或会话轮换失效，但 Auth 浏览器会话
@@ -196,6 +198,7 @@ async function validateSharedSession() {
       return syncSharedSsoLogin()
     }
     const body = await response.json().catch(() => ({}))
+    if (getToken() !== token) return false
     if (response.ok && body?.success && body?.data?.user) {
       // 只校验状态码会让“Token 已恢复、资料仍为空”的页面进入半登录态，
       // 账号页会把它误判为未登录并反复跳 Auth。这里必须同时恢复内存资料。
@@ -254,6 +257,7 @@ async function syncSharedSsoLogin() {
       cache: 'no-store',
     })
     const body = await response.json().catch(() => ({}))
+    if (getToken() !== previousToken || readAuthSessionHint() !== hint) return false
     const token = body?.data?.token
     const user = body?.data?.user
     if (response.ok && body?.success && typeof token === 'string' && token && user) {
@@ -325,6 +329,7 @@ async function bootstrap() {
   window.addEventListener('focus', refreshSharedSessionIfVisible)
   window.addEventListener('pageshow', refreshSharedSessionIfVisible)
   window.setInterval(refreshSharedSessionIfVisible, 60_000)
+  initLocalLibrary()
   app.mount('#app')
 }
 

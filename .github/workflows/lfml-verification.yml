@@ -1,0 +1,59 @@
+name: LFML verification
+
+on:
+  push:
+    branches: ['feat/lfml-v1-candidate-20261228']
+  pull_request:
+    branches: ['test/lfml-upstream-base-fb3902a', 'main']
+    paths:
+      - 'frontend/**'
+      - 'lfml-tests/**'
+      - '.github/workflows/lfml-verification.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test lfml-tests/test_core.mjs
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Upstream has no committed npm lockfile. This is a smoke build,
+      # not a reproducible dependency lock or a production deployment.
+      - run: npm install --no-package-lock --no-audit --no-fund
+        working-directory: frontend
+      - run: node --test frontend/tests/*.test.js
+      - run: npm run build
+        working-directory: frontend
+
+  indexeddb-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python lfml-tests/test_browser.py

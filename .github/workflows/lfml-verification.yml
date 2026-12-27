@@ -45,7 +45,8 @@ jobs:
         working-directory: frontend
 
   indexeddb-browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.57 supports Ubuntu 24.04, not the current ubuntu-latest 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

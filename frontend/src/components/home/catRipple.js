@@ -2,35 +2,20 @@
 const gaps = '.home-page, .home-head, .section-head, .home-layout, .home-main, .home-side, .section-block, .playlist-grid, .cover-rail'
 const size = 18
 const half = size / 2
-// 波前传播的是显隐包络，而不是把猫脸当作向外抛射的粒子。
-const radius = 200
 export const rippleMotion = Object.freeze({
-  speed: .115, // px/ms
-  lifetime: 600,
-  rise: 240,
-  fall: 360,
-  minSpacing: 32,
-  maxVisible: 16,
+  speed: .115, // px/ms：保持上一版柔和的传播速度
+  radius: 170, lifetime: 600, rise: 240, fall: 360,
+  spacing: 40, rowSpacing: 35, interval: 80, minMovement: 10,
+  maxVisible: 40, maxPixels: 1500000,
 })
-const rings = [[26, 4], [62, 6], [98, 8], [134, 8], [170, 8]]
-const arrival = distance => (distance - 20) / rippleMotion.speed
-export const waveLifetime = Math.ceil(arrival(rings.at(-1)[0]) + rippleMotion.lifetime)
-const width = radius * 2
-const angles = Math.PI * 2
+const motion = rippleMotion
+export const waveLifetime = Math.ceil((motion.radius - 20) / motion.speed + motion.lifetime)
+export const maxSources = Math.ceil(waveLifetime / motion.interval)
 const smooth = t => t * t * (3 - 2 * t)
-
-// 在固定位置缓慢升起和衰减，起止导数均为零；用时间而非帧数推进。
-export function sampleFace(face, elapsed) {
-  const age = elapsed - face.delay
-  if (age <= 0 || age >= rippleMotion.lifetime) return null
-  const t = age <= rippleMotion.rise
-    ? age / rippleMotion.rise
-    : (rippleMotion.lifetime - age) / rippleMotion.fall
-  return { x: face.x, y: face.y, alpha: face.opacity * smooth(t) }
-}
+const clamp = t => Math.max(0, Math.min(1, t))
 
 export function backgroundAt(main, target) {
-  return target === main || (main.contains(target) && target.matches(gaps))
+  return !!target && (target === main || (main.contains(target) && target.matches(gaps)))
 }
 
 function obstacles(container, result = []) {
@@ -49,8 +34,7 @@ export function fits(x, y, boxes) {
     y + pad > b.top && y - pad < b.bottom)
 }
 
-function clearSpot(main, boxes, x, y) {
-  if (!fits(x, y, boxes)) return false
+function clearSpot(main, x, y) {
   for (const dx of [-half, half]) {
     for (const dy of [-half, half]) {
       if (!backgroundAt(main, document.elementFromPoint(x + dx, y + dy))) return false
@@ -59,117 +43,149 @@ function clearSpot(main, boxes, x, y) {
   return true
 }
 
-export function planWave(x, y, available, random = Math.random) {
+// 固定交错网格：不同鼠标位置激发同一批水面采样点，不创建飞散粒子。
+export function planWave(x, y) {
   const faces = []
-  const start = random() * angles
-  const first = Math.floor(random() * 12)
-  for (const [ring, [distance, count]] of rings.entries()) {
-    // 圆周变长时增加采样点，但外圈密度和振幅自然下降。
-    const opacity = .32 * Math.sqrt(26 / distance)
-    // 窄留白里沿圆周寻找空位，不够一整张就少画。
-    for (let j = 0; j < count; j++) {
-      for (const offset of [0, .28, -.28, .57, -.57]) {
-        const angle = start + (ring % 2) * Math.PI / count + j * angles / count + offset
-        const dx = Math.cos(angle), dy = Math.sin(angle)
-        const cx = x + distance * dx, cy = y + distance * dy
-        if (!available(cx, cy) || faces.some(f => Math.hypot(f.x - cx, f.y - cy) < rippleMotion.minSpacing)) continue
-        const index = faces.length
-        faces.push({
-          x: cx, y: cy, opacity, delay: arrival(distance),
-          column: (first + index * 5) % 12,
-          row: (random() < .2 ? 2 : 0) + (index % 5 === 2 ? 1 : 0),
-        })
-        break
-      }
+  const r = motion.radius, sx = motion.spacing, sy = motion.rowSpacing
+  for (let row = Math.ceil((y - r) / sy); row <= Math.floor((y + r) / sy); row++) {
+    const offset = (row & 1) * sx / 2
+    for (let col = Math.ceil((x - r - offset) / sx); col <= Math.floor((x + r - offset) / sx); col++) {
+      const cx = col * sx + offset, cy = row * sy
+      const distance = Math.hypot(cx - x, cy - y)
+      if (distance >= r) continue
+      const hash = (Math.imul(row, 73856093) ^ Math.imul(col, 19349663)) >>> 0
+      faces.push({ key: row + ':' + col, x: cx, y: cy,
+        delay: Math.max(0, (distance - 20) / motion.speed),
+        opacity: .30 * Math.sqrt(26 / Math.max(26, distance)) * smooth(clamp((r - distance) / 24)),
+        column: hash % 12, row: (hash >>> 8) % 4 })
     }
   }
   return faces
 }
 
-export function attachRipples(layer, atlas) {
-  const main = layer.closest('main')
-  const slots = Array.from(layer.children, canvas => ({ canvas, ctx: canvas.getContext('2d') }))
-  if (!main || slots.some(s => !s.ctx)) return () => {}
-  const abort = new AbortController()
-  const media = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
-  let anchor, lastMove = -Infinity, lastWave = -Infinity, lastDraw = -Infinity, frame = 0
+export function sampleFace(face, elapsed) {
+  const age = elapsed - face.delay
+  if (age <= 0 || age >= motion.lifetime) return 0
+  const t = age <= motion.rise ? age / motion.rise : (motion.lifetime - age) / motion.fall
+  return face.opacity * smooth(t)
+}
 
-  function clear(slot) {
-    slot.canvas.hidden = true
-    slot.faces = null
+// 只保留最近约两秒的扰动源。每个采样点取最大包络而非累加亮度，避免白闪。
+export function createRippleTrail() {
+  const sources = [], field = new Map()
+  let last = null
+  function prune(now) {
+    while (sources.length && now - sources[0].start >= waveLifetime) sources.shift()
+    if (!sources.length && last && now - last.start >= waveLifetime) last = null
   }
+  return {
+    get active() { return sources.length },
+    emit(x, y, now) {
+      prune(now)
+      if (last && Math.hypot(x - last.x, y - last.y) < motion.minMovement) return 'near'
+      if ((last && now - last.start < motion.interval) || sources.length >= maxSources) return 'rate'
+      const source = { x, y, start: now, faces: planWave(x, y) }
+      sources.push(source)
+      last = source
+      return 'ok'
+    },
+    sample(now, available = () => true) {
+      prune(now)
+      field.clear()
+      for (const source of sources) {
+        const elapsed = now - source.start
+        for (const face of source.faces) {
+          const alpha = sampleFace(face, elapsed)
+          if (alpha <= 0) continue
+          const entry = field.get(face.key)
+          if (!entry) field.set(face.key, { face, alpha })
+          else if (alpha > entry.alpha) entry.alpha = alpha
+        }
+      }
+      const visible = [...field.values()].filter(({ face }) => available(face.x, face.y))
+      visible.sort((a, b) => b.alpha - a.alpha)
+      // 过密时使用连续的亮度门槛，避免硬切换高亮猫脸；同时限制绘制预算。
+      const cutoff = visible[motion.maxVisible]?.alpha || 0
+      visible.length = Math.min(visible.length, motion.maxVisible)
+      if (cutoff) for (const item of visible) item.alpha *= smooth(clamp((item.alpha - cutoff) / .05))
+      return visible
+    },
+    reset() { sources.length = 0; field.clear(); last = null },
+  }
+}
 
+export function canvasResolution(width, height, dpr) {
+  const scale = Math.min(dpr || 1, 1.5, Math.sqrt(motion.maxPixels / Math.max(1, width * height)))
+  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) }
+}
+
+export function attachRipples(layer, atlas) {
+  const main = layer.closest('main'), canvas = layer.querySelector('canvas'), ctx = canvas?.getContext('2d')
+  if (!main || !ctx) return () => {}
+  const abort = new AbortController(), trail = createRippleTrail()
+  const media = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
+  let pending = null, frame = 0, lastDraw = -Infinity, dirty = null, viewportWidth = 0, viewportHeight = 0
+
+  function erase() {
+    if (dirty) ctx.clearRect(dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top)
+    dirty = null
+  }
   function reset() {
     cancelAnimationFrame(frame)
     frame = 0
-    anchor = null
-    slots.forEach(clear)
+    pending = null
+    trail.reset()
+    erase()
+    canvas.hidden = true
+    lastDraw = -Infinity
   }
-
+  function prepareCanvas() {
+    const w = layer.clientWidth, h = layer.clientHeight
+    if (!w || !h) return false
+    const res = canvasResolution(w, h, window.devicePixelRatio)
+    if (w !== viewportWidth || h !== viewportHeight || canvas.width !== res.width || canvas.height !== res.height) {
+      canvas.width = res.width; canvas.height = res.height
+      ctx.setTransform(res.width / w, 0, 0, res.height / h, 0, 0)
+      viewportWidth = w; viewportHeight = h; dirty = null
+    }
+    return true
+  }
   function draw(now) {
     frame = 0
-    if (now - lastDraw < 1000 / 60 - 1) {
-      frame = requestAnimationFrame(draw)
-      return
-    }
+    // 慢波纹按时间推进；最多约 30 次绘制/秒，不按高刷新率加倍计算。
+    if (now - lastDraw < 32) { frame = requestAnimationFrame(draw); return }
     lastDraw = now
-    if (document.querySelector('[aria-modal="true"], dialog[open], .search-panel, [role="menu"]:not([hidden])')) {
-      reset()
-      return
+    if (!media.matches || document.hidden || document.querySelector('[aria-modal="true"], dialog[open], .search-panel, [role="menu"]:not([hidden])')) {
+      reset(); return
+    }
+    if (pending) {
+      const { x, y } = pending
+      // 只取最近一次有效移动；不插值跨过卡片、不积压高频事件。
+      if (!backgroundAt(main, document.elementFromPoint(x, y)) || trail.emit(x, y, now) !== 'rate') pending = null
     }
     const boxes = obstacles(main)
-    const painted = []
-    for (const slot of slots) {
-      if (!slot.faces) continue
-      const elapsed = now - slot.start
-      if (elapsed >= waveLifetime) {
-        clear(slot)
-        continue
-      }
-      const { ctx, left, top } = slot
-      ctx.clearRect(0, 0, width, width)
-      for (const face of slot.faces) {
-        const sample = sampleFace(face, elapsed)
-        if (!sample || painted.length >= rippleMotion.maxVisible) continue
-        const { x, y, alpha } = sample
-        // 每帧仍检查整张猫脸及卡片；不因密度而牺牲交互避让。
-        if (!clearSpot(main, boxes, x, y)) continue
-        painted.push({ x, y })
+    const visible = trail.sample(now, (x, y) => fits(x, y, boxes))
+    erase()
+    if (visible.length && prepareCanvas()) {
+      for (const { face, alpha } of visible) {
+        if (alpha <= 0 || !clearSpot(main, face.x, face.y)) continue
+        const left = face.x - half, top = face.y - half
         ctx.globalAlpha = alpha
-        ctx.drawImage(atlas, face.column * 48, face.row * 48, 48, 48, x - left - half, y - top - half, size, size)
+        ctx.drawImage(atlas, face.column * 48, face.row * 48, 48, 48, left, top, size, size)
+        if (!dirty) dirty = { left: left - 1, top: top - 1, right: left + size + 1, bottom: top + size + 1 }
+        else {
+          dirty.left = Math.min(dirty.left, left - 1); dirty.top = Math.min(dirty.top, top - 1)
+          dirty.right = Math.max(dirty.right, left + size + 1); dirty.bottom = Math.max(dirty.bottom, top + size + 1)
+        }
       }
     }
-    if (slots.some(s => s.faces)) frame = requestAnimationFrame(draw)
+    canvas.hidden = !dirty
+    if (trail.active || pending) frame = requestAnimationFrame(draw)
   }
-
   function move(event) {
     if (event.pointerType !== 'mouse' || event.buttons || !media.matches ||
-        !atlas.naturalWidth || !backgroundAt(main, event.target)) {
-      anchor = null
-      return
-    }
-    const { clientX: x, clientY: y } = event
-    const now = performance.now()
-    if (!anchor || now - lastMove > 300) anchor = { x, y, first: true }
-    lastMove = now
-    // 一次只释放一波，禁止鼠标快速移动时叠成烟花；不积压待播放波纹。
-    if (slots.some(s => s.faces)) return
-    if (now - lastWave < 500 || Math.hypot(anchor.x - x, anchor.y - y) < (anchor.first ? 12 : 48)) return
-    const slot = slots.find(s => !s.faces)
-    if (!slot) return
-    const boxes = obstacles(main)
-    const faces = planWave(x, y, (cx, cy) => clearSpot(main, boxes, cx, cy))
-    anchor = { x, y }
-    lastWave = now
-    if (!faces.length) return
-    const left = Math.round(x) - radius, top = Math.round(y) - radius
-    Object.assign(slot, { faces, start: now, left, top })
-    const { canvas, ctx } = slot
-    const scale = Math.min(window.devicePixelRatio || 1, 1.5)
-    canvas.width = canvas.height = Math.round(width * scale)
-    ctx.scale(scale, scale)
-    canvas.style.transform = `translate(${left}px, ${top}px)`
-    canvas.hidden = false
+        !atlas.naturalWidth || !backgroundAt(main, event.target)) { pending = null; return }
+    pending = { x: event.clientX, y: event.clientY }
     if (!frame) frame = requestAnimationFrame(draw)
   }
 
@@ -179,11 +195,6 @@ export function attachRipples(layer, atlas) {
   media.addEventListener('change', reset, options)
   document.addEventListener('visibilitychange', reset, options)
   document.addEventListener('scroll', reset, { ...options, capture: true })
-  for (const name of ['pointerdown', 'blur', 'resize', 'pagehide']) {
-    window.addEventListener(name, reset, options)
-  }
-  return () => {
-    abort.abort()
-    reset()
-  }
+  for (const name of ['pointerdown', 'blur', 'resize', 'pagehide']) window.addEventListener(name, reset, options)
+  return () => { abort.abort(); reset(); canvas.width = canvas.height = 1 }
 }

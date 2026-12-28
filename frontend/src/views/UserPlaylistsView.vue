@@ -8,6 +8,9 @@
         <p class="head__sub">{{ $t('playlists.sub') }}</p>
       </div>
       <div class="head__actions">
+        <NButton variant="secondary" icon="file-up" @click="openAppleMusicImport">
+          {{ String(locale).startsWith('zh') ? '导入 Apple Music 歌单' : 'Import Apple Music playlist' }}
+        </NButton>
         <NButton variant="secondary" icon="file-up" @click="openImportDialog">
           {{ $t('playlists.importLxmc') }}
         </NButton>
@@ -79,6 +82,9 @@
         <NButton variant="danger" @click="handleDeletePlaylist">{{ $t('playlists.delete') }}</NButton>
       </template>
     </NModal>
+
+    <AppleMusicImportDialog v-if="showAppleMusicImport" v-model="showAppleMusicImport"
+      :playlists="playlists.filter(p => isPlaylistOwner(p.userId))" @imported="fetchPlaylists" />
 
     <!-- 落雪 .lxmc 歌单导入 -->
     <NModal
@@ -238,7 +244,7 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { openAuthDialog } from '@/composables/useAuthDialog'
@@ -251,7 +257,7 @@ import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard, NInput, NModal, NSelect, NSpinner, NTag } from '@/ui'
 import UserPlaylistSkeleton from '@/components/UserPlaylistSkeleton.vue'
 import { PageShell, AmbientBackdrop } from '@/layouts'
-import { t } from '@/i18n'
+import { t, locale } from '@/i18n'
 import { musicCoverUrl } from '@/utils/coverImage'
 
 const toast = useToast()
@@ -270,6 +276,13 @@ const editForm = ref({
   name: '',
   description: ''
 })
+
+const AppleMusicImportDialog = defineAsyncComponent(() => import('@/components/AppleMusicImportDialog.vue'))
+const showAppleMusicImport = ref(false)
+function openAppleMusicImport() {
+  if (!getToken()) { openAuthDialog('login'); return }
+  showAppleMusicImport.value = true
+}
 
 const showImport = ref(false)
 const importFileInput = ref(null)

@@ -19,7 +19,7 @@ Android 与 PC，支持站内曲库搜索、播放、收藏、歌单、评论、
 - **多端统一**：Web、Android、PC 共用账户、曲库、收藏与歌单；Web 同时适配桌面和手机屏幕。
 - **私有曲库**：音频、封面、歌词和声纹索引均由自己的后端提供，不依赖第三方识曲 API。
 - **NekoAuth 单点登录**：账号、密码、登录设备与头像统一由 NekoAuth 管理，客户端不保存密码。
-- **歌单迁移**：Web 支持落雪音乐 LXMC / `.lxmc` 导入，Android / PC 支持网易云、QQ 音乐、酷狗歌单迁入。
+- **歌单迁移**：Web 支持落雪音乐 LXMC / `.lxmc` 和 Apple Music 歌单导入（后者需管理员配置），Android / PC 支持网易云、QQ 音乐、酷狗歌单迁入。
 - **实时听歌识曲**：客户端通过 WebSocket 持续发送 16 kHz PCM，服务端在自有曲库中实时匹配。
 - **社区能力**：歌曲评论、楼层回复、IP 归属地、每日推荐、推荐歌单与一起听。
 
@@ -27,7 +27,7 @@ Android 与 PC，支持站内曲库搜索、播放、收藏、歌单、评论、
 
 | 平台 | 形态 | 技术栈 | 说明 |
 | --- | --- | --- | --- |
-| Web | 在线播放器 | Vue 3 + Vite | 桌面与移动端自适应，支持 LXMC 歌单导入 |
+| Web | 在线播放器 | Vue 3 + Vite | 桌面与移动端自适应，支持 LXMC 和 Apple Music 歌单导入 |
 | Android | 原生客户端 | Kotlin + Jetpack Compose | 后台识曲、应用内 NekoAuth 登录 |
 | PC | 桌面客户端 | Qt 6 + C++ | Windows / Linux / macOS，系统浏览器登录 |
 | Backend | 统一服务端 | Java 27 + Jetty 12 + Rust | MySQL、Redis、FFmpeg、声纹索引与全部 API |
@@ -211,6 +211,14 @@ Web 会周期校验登录态；Android 与 PC 回到前台时会重新请求 `GE
 - 用户管理：NekoMusic 后台不再管理普通用户，用户创建、密码重置、头像和昵称统一在 NekoAuth 管理后台/账号中心处理。
 
 OAuth、扫码与账号资料接口异常时返回既有格式的错误响应；需要等待时保留 NekoAuth 的 `Retry-After` 语义。日志只记录操作类型、状态与用户 ID，不记录密码、验证码或 client secret。
+
+## Apple Music 歌单导入
+
+在管理后台「系统设置 → 外部歌单导入」启用 Apple Music，并配置有效的官方 Apple Music Developer Token（`apple_music.developer_token`）。默认关闭；令牌由管理员依 Apple 官方文档生成和维护。
+
+登录 Web 后，在用户歌单页面选择「导入 Apple Music 歌单」，输入分享链接或歌单 ID 与地区；个人资料库须提供通过兼容的 MusicKit 应用获得的用户授权令牌。收藏歌曲歌单仅在 Apple API 返回时可选。预览后可新建歌单或加入自己的已有歌单。
+
+默认仅匹配站内曲库。管理员可明确启用 `apple_music.fetch_unmatched`，由已有的独立 Fetch 插件扩展点处理未匹配项；本仓库不包含 Apple Music 音频下载器，也不随此功能安装插件。未启用或未配置时，不影响其他歌单来源。参见[客户端 API](docs/APPLE-MUSIC-IMPORT.md)。
 
 ## 当前版本边界
 

@@ -41,6 +41,7 @@ public class ExternalImportService {
     public static final String SOURCE_QQ = "qq";
     public static final String SOURCE_KUGOU = "kugou";
     public static final String SOURCE_QISHUI = "qishui";
+    public static final String SOURCE_APPLE_MUSIC = "applemusic";
     public static final String SOURCE_LXMC = "lxmc";
 
     public static final String STATUS_IMPORTED = "imported";
@@ -155,6 +156,14 @@ public class ExternalImportService {
         submit(target, () -> runQishuiImport(playlistInput, target, listener), listener);
     }
 
+    /** Apple Music：仅匹配站内曲库；未命中可由管理员显式启用独立 Fetch 插件。 */
+    public void startAppleMusicImport(List<Track> tracks, ImportTarget target, Listener listener,
+                                      boolean fetchUnmatched) {
+        List<Track> snapshot = List.copyOf(tracks);
+        submit(target, () -> runMatchedImport(SOURCE_APPLE_MUSIC, "Apple Music 歌单为空或不可访问",
+                snapshot, target, listener, fetchUnmatched), listener);
+    }
+
     /** 落雪音乐 .lxmc 文件中已解析出的单个歌单导入。 */
     public void startLxmcImport(List<Track> tracks, ImportTarget target, Listener listener) {
         submit(target, () -> runMatchedImport(SOURCE_LXMC, "落雪歌单为空或不可访问", tracks, target, listener),
@@ -239,6 +248,11 @@ public class ExternalImportService {
     /** QQ / 酷狗等只提供元数据的歌单：先在站内曲库匹配，未命中再交由 Fetch 插件处理。 */
     private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
                                   ImportTarget target, Listener listener) {
+        runMatchedImport(source, emptyMessage, tracks, target, listener, true);
+    }
+
+    private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
+                                  ImportTarget target, Listener listener, boolean fetchUnmatched) {
         if (tracks.isEmpty()) {
             listener.onError(emptyMessage);
             notifyImportFailed(target, emptyMessage);
@@ -255,6 +269,10 @@ public class ExternalImportService {
             if (matched.isPresent()) {
                 return result(source, index, total, track,
                         STATUS_EXISTED, matched.get().id(), false, null);
+            }
+
+            if (!fetchUnmatched) {
+                return result(source, index, total, track, STATUS_FAILED, null, false, "站内未匹配到曲目");
             }
 
             ExternalFetchResult fetched = ExternalFetchBridge.fetch(
@@ -653,6 +671,7 @@ public class ExternalImportService {
             case SOURCE_QQ -> "QQ 音乐";
             case SOURCE_KUGOU -> "酷狗音乐";
             case SOURCE_QISHUI -> "汽水音乐";
+            case SOURCE_APPLE_MUSIC -> "Apple Music";
             case SOURCE_LXMC -> "落雪";
             default -> "外部";
         };

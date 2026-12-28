@@ -62,6 +62,7 @@ public record SystemSettingDefinition(
         RECOMMENDATION("每日推荐"),
         RECOGNITION("听歌识曲"),
         SEARCH("本地搜索"),
+        IMPORT("外部歌单导入"),
         PAY("支付"),
         COMPLIANCE("开源合规"),
         LOGGING("日志");

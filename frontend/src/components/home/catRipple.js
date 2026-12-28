@@ -2,13 +2,32 @@
 const gaps = '.home-page, .home-head, .section-head, .home-layout, .home-main, .home-side, .section-block, .playlist-grid, .cover-rail'
 const size = 18
 const half = size / 2
-// 外圈略微扩大；保留三波和全局 16 张的绘制上限。
+// 波前传播的是显隐包络，而不是把猫脸当作向外抛射的粒子。
 const radius = 200
-const faceLifetime = 300
-const waveLifetime = 930
-const propagationSpeed = .23
+export const rippleMotion = Object.freeze({
+  speed: .115, // px/ms
+  lifetime: 600,
+  rise: 240,
+  fall: 360,
+  minSpacing: 32,
+  maxVisible: 16,
+})
+const rings = [[26, 4], [62, 6], [98, 8], [134, 8], [170, 8]]
+const arrival = distance => (distance - 20) / rippleMotion.speed
+export const waveLifetime = Math.ceil(arrival(rings.at(-1)[0]) + rippleMotion.lifetime)
 const width = radius * 2
 const angles = Math.PI * 2
+const smooth = t => t * t * (3 - 2 * t)
+
+// 在固定位置缓慢升起和衰减，起止导数均为零；用时间而非帧数推进。
+export function sampleFace(face, elapsed) {
+  const age = elapsed - face.delay
+  if (age <= 0 || age >= rippleMotion.lifetime) return null
+  const t = age <= rippleMotion.rise
+    ? age / rippleMotion.rise
+    : (rippleMotion.lifetime - age) / rippleMotion.fall
+  return { x: face.x, y: face.y, alpha: face.opacity * smooth(t) }
+}
 
 export function backgroundAt(main, target) {
   return target === main || (main.contains(target) && target.matches(gaps))
@@ -44,17 +63,19 @@ export function planWave(x, y, available, random = Math.random) {
   const faces = []
   const start = random() * angles
   const first = Math.floor(random() * 12)
-  for (const [ring, distance, count, opacity] of [[0, 34, 3, .32], [1, 94, 4, .25], [2, 164, 5, .16]]) {
+  for (const [ring, [distance, count]] of rings.entries()) {
+    // 圆周变长时增加采样点，但外圈密度和振幅自然下降。
+    const opacity = .32 * Math.sqrt(26 / distance)
     // 窄留白里沿圆周寻找空位，不够一整张就少画。
     for (let j = 0; j < count; j++) {
       for (const offset of [0, .28, -.28, .57, -.57]) {
-        const angle = start + ring * .8 + j * angles / count + offset
+        const angle = start + (ring % 2) * Math.PI / count + j * angles / count + offset
         const dx = Math.cos(angle), dy = Math.sin(angle)
         const cx = x + distance * dx, cy = y + distance * dy
-        if (!available(cx, cy) || faces.some(f => Math.hypot(f.x - cx, f.y - cy) < 36)) continue
+        if (!available(cx, cy) || faces.some(f => Math.hypot(f.x - cx, f.y - cy) < rippleMotion.minSpacing)) continue
         const index = faces.length
         faces.push({
-          x: cx, y: cy, dx, dy, opacity, delay: (distance - 20) / propagationSpeed,
+          x: cx, y: cy, opacity, delay: arrival(distance),
           column: (first + index * 5) % 12,
           row: (random() < .2 ? 2 : 0) + (index % 5 === 2 ? 1 : 0),
         })
@@ -87,7 +108,7 @@ export function attachRipples(layer, atlas) {
 
   function draw(now) {
     frame = 0
-    if (now - lastDraw < 32) {
+    if (now - lastDraw < 1000 / 60 - 1) {
       frame = requestAnimationFrame(draw)
       return
     }
@@ -108,14 +129,13 @@ export function attachRipples(layer, atlas) {
       const { ctx, left, top } = slot
       ctx.clearRect(0, 0, width, width)
       for (const face of slot.faces) {
-        const age = elapsed - face.delay
-        if (age < 0 || age >= faceLifetime || painted.length >= 16) continue
-        const x = Math.round(face.x + face.dx * age / 100)
-        const y = Math.round(face.y + face.dy * age / 100)
-        if (painted.some(p => Math.hypot(x - p.x, y - p.y) < 34) || !clearSpot(main, boxes, x, y)) continue
+        const sample = sampleFace(face, elapsed)
+        if (!sample || painted.length >= rippleMotion.maxVisible) continue
+        const { x, y, alpha } = sample
+        // 每帧仍检查整张猫脸及卡片；不因密度而牺牲交互避让。
+        if (!clearSpot(main, boxes, x, y)) continue
         painted.push({ x, y })
-        const t = Math.min(1, age / 70, (faceLifetime - age) / 190)
-        ctx.globalAlpha = face.opacity * t * t * (3 - 2 * t)
+        ctx.globalAlpha = alpha
         ctx.drawImage(atlas, face.column * 48, face.row * 48, 48, 48, x - left - half, y - top - half, size, size)
       }
     }
@@ -132,13 +152,15 @@ export function attachRipples(layer, atlas) {
     const now = performance.now()
     if (!anchor || now - lastMove > 300) anchor = { x, y, first: true }
     lastMove = now
-    if (now - lastWave < 150 || Math.hypot(anchor.x - x, anchor.y - y) < (anchor.first ? 12 : 72)) return
+    // 一次只释放一波，禁止鼠标快速移动时叠成烟花；不积压待播放波纹。
+    if (slots.some(s => s.faces)) return
+    if (now - lastWave < 500 || Math.hypot(anchor.x - x, anchor.y - y) < (anchor.first ? 12 : 48)) return
     const slot = slots.find(s => !s.faces)
     if (!slot) return
-    anchor = { x, y }
-    lastWave = now
     const boxes = obstacles(main)
     const faces = planWave(x, y, (cx, cy) => clearSpot(main, boxes, cx, cy))
+    anchor = { x, y }
+    lastWave = now
     if (!faces.length) return
     const left = Math.round(x) - radius, top = Math.round(y) - radius
     Object.assign(slot, { faces, start: now, left, top })

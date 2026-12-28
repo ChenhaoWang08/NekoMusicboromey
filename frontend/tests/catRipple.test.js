@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { backgroundAt, fits, planWave, sampleFace, rippleMotion, waveLifetime } from '../src/components/home/catRipple.js'
+import { backgroundAt, fits, planWave, sampleFace, rippleMotion, waveLifetime, maxSources, createRippleTrail, canvasResolution, attachRipples } from '../src/components/home/catRipple.js'
 
 test('首页只允许布局留白，卡片、未知组件和页面外元素默认拒绝', () => {
   const main = { contains: target => !!target?.inside }
@@ -23,56 +23,115 @@ test('整张猫脸与卡片留出两像素，过窄的间隙保持空白', () =>
   for (let x = 100; x <= 121; x++) assert.equal(fits(x, 50, boxes), false)
 })
 
-test('五个同心采样圈依次到达，圆周更长时增加猫脸但外圈更淡', () => {
-  const faces = planWave(0, 0, () => true, () => .1)
-  const counts = new Map()
-  for (const f of faces) {
-    const r = Math.round(Math.hypot(f.x, f.y))
-    counts.set(r, (counts.get(r) || 0) + 1)
-  }
-  assert.deepEqual([...counts], [[26,4],[62,6],[98,8],[134,8],[170,8]])
-  assert.equal(faces.length, 34)
-  for (const [index, f] of faces.entries()) {
+test('鼠标移动时采样点保持原位置和表情，间距与半径有界', () => {
+  const a = planWave(0, 0), b = new Map(planWave(20, 15).map(f => [f.key, f]))
+  assert.ok(a.length > 30 && a.length < 100)
+  assert.ok(a.some(f => b.has(f.key)))
+  for (const [i, f] of a.entries()) {
+    assert.ok(Math.hypot(f.x, f.y) < rippleMotion.radius)
     assert.ok(f.column >= 0 && f.column < 12 && f.row >= 0 && f.row < 4)
-    for (const other of faces.slice(0, index)) {
-      assert.ok(Math.hypot(f.x - other.x, f.y - other.y) >= rippleMotion.minSpacing)
-      assert.ok(f.delay >= other.delay && f.opacity <= other.opacity)
+    if (b.has(f.key)) for (const prop of ['x', 'y', 'column', 'row']) assert.equal(b.get(f.key)[prop], f[prop])
+    for (const other of a.slice(0, i)) assert.ok(Math.hypot(f.x - other.x, f.y - other.y) >= 40)
+  }
+})
+
+test('波前显隐平滑、传播到远处更晚，边缘振幅衰减', () => {
+  const nodes = planWave(0, 0)
+  const near = nodes.find(f => f.x === 0 && f.y === 0)
+  const far = nodes.find(f => f.x === 160 && f.y === 0)
+  assert.ok(far.delay > near.delay && far.opacity < near.opacity)
+  const ages = [0, 1, 120, 240, 420, 599, 600]
+  const a = ages.map(age => sampleFace(near, near.delay + age))
+  assert.equal(a[0], 0); assert.equal(a[6], 0)
+  assert.ok(a[1] < a[2] && a[2] < a[3] && a[3] > a[4] && a[4] > a[5])
+  assert.ok(Math.abs(a[3] - near.opacity) < 1e-9)
+  assert.ok(a[1] < .001 && a[5] < .001)
+})
+
+test('连续滑动不用等待前一波完成，重复事件不会增加波源', () => {
+  const trail = createRippleTrail()
+  assert.equal(trail.emit(0, 0, 0), 'ok')
+  assert.equal(trail.emit(20, 0, 20), 'rate')
+  assert.equal(trail.emit(20, 0, 80), 'ok')
+  assert.equal(trail.emit(20, 0, 160), 'near')
+  assert.equal(trail.emit(40, 0, 160), 'ok')
+  assert.equal(trail.active, 3)
+  assert.ok(trail.sample(400).length > 0)
+  trail.sample(160 + waveLifetime)
+  assert.equal(trail.active, 0)
+})
+
+test('重叠波纹共用猫脸并限制亮度，站内遮挡点不输出', () => {
+  const trail = createRippleTrail()
+  trail.emit(0, 0, 0); trail.emit(20, 0, 80)
+  const samples = trail.sample(320)
+  assert.ok(samples.length > 0)
+  assert.equal(new Set(samples.map(s => s.face.key)).size, samples.length)
+  for (const { alpha } of samples) assert.ok(alpha <= .30 && alpha >= 0)
+  assert.deepEqual(trail.sample(320, () => false), [])
+})
+
+test('十秒高频滑动时扰动、每帧绘制数量和画布像素都有硬上限', () => {
+  const trail = createRippleTrail()
+  let accepted = 0, nonEmpty = 0
+  for (let t = 0; t < 10000; t += 4) {
+    if (trail.emit(t * .8, 100 + 60 * Math.sin(t / 130), t) === 'ok') accepted++
+    if (t % 32 === 0) {
+      const visible = trail.sample(t)
+      if (visible.length) nonEmpty++
+      assert.ok(trail.active <= maxSources)
+      assert.ok(visible.length <= rippleMotion.maxVisible)
     }
   }
-})
-
-test('波峰经过固定位置，坐标不跳动，显隐连续且完整', () => {
-  const faces = planWave(0, 0, () => true, () => .1)
-  const f = faces[0]
-  assert.equal(sampleFace(f, f.delay), null)
-  assert.equal(sampleFace(f, f.delay + rippleMotion.lifetime), null)
-  const samples = [1, 60, 120, 240, 360, 480, 599].map(age => sampleFace(f, f.delay + age))
-  assert.ok(samples.every(s => s.x === f.x && s.y === f.y))
-  const a = samples.map(s => s.alpha)
-  assert.ok(a[0] < a[1] && a[1] < a[2] && a[2] < a[3])
-  assert.ok(Math.abs(a[3] - f.opacity) < 1e-9)
-  assert.ok(a[3] > a[4] && a[4] > a[5] && a[5] > a[6])
-  assert.ok(a[0] < .001 && a[6] < .001)
-})
-
-test('传播速度减半，外圈完整衰减，并发显现不超过十六张', () => {
-  const faces = planWave(0, 0, () => true, () => .1)
-  const delays = [...new Set(faces.map(f => f.delay))]
-  assert.equal(rippleMotion.speed, .115)
-  assert.equal(delays.length, 5)
-  for (let i = 1; i < delays.length; i++) {
-    assert.ok(Math.abs(delays[i] - delays[i-1] - 36/.115) < 1e-8)
-  }
-  assert.ok(delays.at(-1) + rippleMotion.lifetime <= waveLifetime)
-  assert.ok(waveLifetime >= 1900 && waveLifetime <= 2000)
-  for (let t = 0; t <= waveLifetime; t++) {
-    assert.ok(faces.filter(f => sampleFace(f, t)).length <= rippleMotion.maxVisible)
+  assert.ok(accepted > 100 && accepted <= 125)
+  assert.ok(nonEmpty > 300)
+  trail.sample(10000 + waveLifetime)
+  assert.equal(trail.active, 0)
+  trail.reset(); assert.equal(trail.active, 0)
+  for (const [w, h, dpr] of [[1920,1080,2],[3840,2160,3],[800,600,1]]) {
+    const res = canvasResolution(w, h, dpr)
+    assert.ok(res.width * res.height <= rippleMotion.maxPixels)
   }
 })
 
-test('窄留白自动减量，无可用区域时不生成', () => {
-  const faces = planWave(0, 0, (x, y) => Math.abs(y) < 5, () => 0)
-  assert.ok(faces.length > 0 && faces.length < 34)
-  assert.ok(faces.every(f => Math.abs(f.y) < 5))
-  assert.deepEqual(planWave(0, 0, () => false), [])
+test('模拟首页事件：连续移动出波、卡片不触发、停止后自动停帧', t => {
+  const handlers = new Map(), frames = new Map()
+  let sequence = 0, target, painted = 0, peak = 0
+  const listen = (name, fn) => handlers.set(name, fn)
+  const main = { children: [], addEventListener: listen, contains: () => false }
+  target = main
+  const ctx = { clearRect() {}, setTransform() {}, drawImage() { painted++ } }
+  const canvas = { width: 300, height: 150, hidden: true, getContext: () => ctx }
+  const layer = { closest: () => main, querySelector: () => canvas, clientWidth: 1280, clientHeight: 720 }
+  const media = { matches: true, addEventListener: listen }
+  const globals = {
+    window: { devicePixelRatio: 2, addEventListener: listen },
+    document: { hidden: false, querySelector: () => null, elementFromPoint: () => target, addEventListener: listen },
+    matchMedia: () => media,
+    requestAnimationFrame: fn => { frames.set(++sequence, fn); return sequence },
+    cancelAnimationFrame: id => frames.delete(id),
+  }
+  const saved = Object.fromEntries(Object.keys(globals).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  t.after(() => { for (const key of Object.keys(globals)) { if (saved[key]) Object.defineProperty(globalThis, key, saved[key]); else delete globalThis[key] } })
+  const dispose = attachRipples(layer, { naturalWidth: 576 })
+  const move = (x, y) => handlers.get('pointermove')({ pointerType: 'mouse', buttons: 0, target, clientX: x, clientY: y })
+  function tick(now) {
+    const callbacks = [...frames.values()]; frames.clear(); painted = 0
+    for (const fn of callbacks) fn(now)
+    peak = Math.max(peak, painted)
+    assert.ok(frames.size <= 1)
+    return painted
+  }
+  let visibleFrames = 0
+  for (let now = 0; now < 3000; now += 34) { move(100 + now / 4, 300); if (tick(now)) visibleFrames++ }
+  assert.ok(visibleFrames > 75 && peak <= rippleMotion.maxVisible)
+  target = { matches: () => false }
+  move(600, 300)
+  for (let now = 3000; now < 5100; now += 34) tick(now)
+  assert.equal(frames.size, 0); assert.equal(canvas.hidden, true)
+  move(600, 300); assert.equal(frames.size, 0)
+  target = main; move(600, 300); tick(5200); tick(5234)
+  handlers.get('blur')(); assert.equal(frames.size, 0); assert.equal(canvas.hidden, true)
+  dispose(); assert.equal(canvas.width, 1)
 })

@@ -1,0 +1,67 @@
+name: Quiet Tide G01 R4 最终复验（仅 Fork QA）
+on:
+  push:
+    branches: ['qa/quiet-tide-g01-r4']
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: 实际媒体、离线 HTML、布局和生命周期
+        env:
+          QA_MODE: compat
+          QA_BROWSER: ${{ matrix.browser }}
+        run: python frontend/docs/prototypes/quiet-tide/qa/g01_r4_ci.py
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: quiet-tide-r4-compat-${{ matrix.browser }}
+          path: ${{ runner.temp }}/quiet-tide-g01-evidence
+          retention-days: 7
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: 核对上游基线及 R4 哈希
+        run: |
+          git diff --exit-code f564e97f7f1c34954e2968f6d6195bd8a57287d3 -- frontend/src backend
+          echo '2d7d3f0f0ca50a2bb3b23221cfade0b5d96640bfc8541ad80f956b03f924651c  frontend/docs/prototypes/quiet-tide/qa/QuietTide_G01_R4.html' | sha256sum -c
+      - run: npm install --no-package-lock --no-audit --no-fund
+        working-directory: frontend
+      - run: node --test frontend/tests/*.test.js
+      - run: npm run build
+        working-directory: frontend
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: python -m playwright install --with-deps chromium
+      - name: 三组五次30秒同条件测量
+        run: python frontend/docs/prototypes/quiet-tide/qa/g01_r4_ci.py
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: quiet-tide-r4-benchmark
+          path: ${{ runner.temp }}/quiet-tide-g01-evidence
+          retention-days: 7

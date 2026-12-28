@@ -2,7 +2,11 @@
 const gaps = '.home-page, .home-head, .section-head, .home-layout, .home-main, .home-side, .section-block, .playlist-grid, .cover-rail'
 const size = 18
 const half = size / 2
-const radius = 180
+// 外圈略微扩大；保留三波和全局 16 张的绘制上限。
+const radius = 200
+const faceLifetime = 300
+const waveLifetime = 930
+const propagationSpeed = .23
 const width = radius * 2
 const angles = Math.PI * 2
 
@@ -40,17 +44,17 @@ export function planWave(x, y, available, random = Math.random) {
   const faces = []
   const start = random() * angles
   const first = Math.floor(random() * 12)
-  for (const [ring, distance, count, opacity] of [[0, 32, 2, .32], [1, 86, 3, .25], [2, 150, 4, .16]]) {
+  for (const [ring, distance, count, opacity] of [[0, 34, 3, .32], [1, 94, 4, .25], [2, 164, 5, .16]]) {
     // 窄留白里沿圆周寻找空位，不够一整张就少画。
     for (let j = 0; j < count; j++) {
       for (const offset of [0, .28, -.28, .57, -.57]) {
         const angle = start + ring * .8 + j * angles / count + offset
         const dx = Math.cos(angle), dy = Math.sin(angle)
         const cx = x + distance * dx, cy = y + distance * dy
-        if (!available(cx, cy) || faces.some(f => Math.hypot(f.x - cx, f.y - cy) < 44)) continue
+        if (!available(cx, cy) || faces.some(f => Math.hypot(f.x - cx, f.y - cy) < 36)) continue
         const index = faces.length
         faces.push({
-          x: cx, y: cy, dx, dy, opacity, delay: (distance - 20) / .28,
+          x: cx, y: cy, dx, dy, opacity, delay: (distance - 20) / propagationSpeed,
           column: (first + index * 5) % 12,
           row: (random() < .2 ? 2 : 0) + (index % 5 === 2 ? 1 : 0),
         })
@@ -97,7 +101,7 @@ export function attachRipples(layer, atlas) {
     for (const slot of slots) {
       if (!slot.faces) continue
       const elapsed = now - slot.start
-      if (elapsed >= 740) {
+      if (elapsed >= waveLifetime) {
         clear(slot)
         continue
       }
@@ -105,12 +109,12 @@ export function attachRipples(layer, atlas) {
       ctx.clearRect(0, 0, width, width)
       for (const face of slot.faces) {
         const age = elapsed - face.delay
-        if (age < 0 || age >= 265 || painted.length >= 16) continue
-        const x = Math.round(face.x + face.dx * age / 85)
-        const y = Math.round(face.y + face.dy * age / 85)
-        if (painted.some(p => Math.hypot(x - p.x, y - p.y) < 40) || !clearSpot(main, boxes, x, y)) continue
+        if (age < 0 || age >= faceLifetime || painted.length >= 16) continue
+        const x = Math.round(face.x + face.dx * age / 100)
+        const y = Math.round(face.y + face.dy * age / 100)
+        if (painted.some(p => Math.hypot(x - p.x, y - p.y) < 34) || !clearSpot(main, boxes, x, y)) continue
         painted.push({ x, y })
-        const t = Math.min(1, age / 55, (265 - age) / 165)
+        const t = Math.min(1, age / 70, (faceLifetime - age) / 190)
         ctx.globalAlpha = face.opacity * t * t * (3 - 2 * t)
         ctx.drawImage(atlas, face.column * 48, face.row * 48, 48, 48, x - left - half, y - top - half, size, size)
       }

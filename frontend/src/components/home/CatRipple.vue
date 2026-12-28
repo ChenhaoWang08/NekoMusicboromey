@@ -31,7 +31,7 @@ onUnmounted(() => dispose?.())
 canvas {
   position: absolute;
   inset: 0 auto auto 0;
-  width: 360px;
-  height: 360px;
+  width: 400px;
+  height: 400px;
 }
 </style>

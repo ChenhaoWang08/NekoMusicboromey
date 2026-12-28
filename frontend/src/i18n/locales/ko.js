@@ -544,6 +544,18 @@ export default {
     updateFailed: '재생목록 업데이트 실패',
     deleteSuccess: '재생목록을 삭제했습니다',
     deleteFailed: '재생목록 삭제 실패',
+    importFrom: '재생목록 가져오기',
+    importTitle: '{source}에서 재생목록 가져오기',
+    linkOrId: '재생목록 링크 또는 ID',
+    invalidSource: '{source} 재생목록의 전체 링크 또는 ID를 입력하세요.',
+    sources: {
+      netease: 'NetEase Cloud Music',
+      qq: 'QQ Music',
+      kugou: 'Kugou Music',
+      qishui: 'Qishui Music',
+      apple: 'Apple Music',
+      lxmc: 'LX Music',
+    },
   },
   favorites: {
     title: '내 즐겨찾기',

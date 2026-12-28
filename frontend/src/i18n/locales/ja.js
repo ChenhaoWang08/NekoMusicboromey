@@ -544,6 +544,18 @@ export default {
     updateFailed: 'プレイリストを更新できませんでした',
     deleteSuccess: 'プレイリストを削除しました',
     deleteFailed: 'プレイリストを削除できませんでした',
+    importFrom: 'プレイリストを取り込む',
+    importTitle: '{source} から取り込む',
+    linkOrId: 'プレイリストのリンクまたは ID',
+    invalidSource: '{source} のプレイリストの完全なリンクまたは ID を入力してください。',
+    sources: {
+      netease: 'NetEase Cloud Music',
+      qq: 'QQ Music',
+      kugou: 'Kugou Music',
+      qishui: 'Qishui Music',
+      apple: 'Apple Music',
+      lxmc: 'LX Music',
+    },
   },
   favorites: {
     title: 'お気に入り',

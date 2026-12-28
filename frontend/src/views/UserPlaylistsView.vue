@@ -8,13 +8,24 @@
         <p class="head__sub">{{ $t('playlists.sub') }}</p>
       </div>
       <div class="head__actions">
-        <NButton variant="secondary" icon="file-up" @click="showAppleImport = true">导入 Apple Music 歌单</NButton>
-        <NButton variant="secondary" icon="file-up" @click="openImportDialog">
-          {{ $t('playlists.importLxmc') }}
-        </NButton>
         <NButton variant="primary" icon="plus" @click="goToCreatePlaylist">{{ $t('playlists.create') }}</NButton>
       </div>
     </header>
+
+    <div class="imports" role="group" aria-labelledby="imports-label">
+      <span id="imports-label" class="imports__label">
+        <NIcon name="file-up" :size="16" />{{ $t('playlists.importFrom') }}
+      </span>
+      <NButton
+        v-for="source in importSources"
+        :key="source"
+        variant="secondary"
+        :aria-label="importTitle(source)"
+        @click="openImportDialog(source)"
+      >
+        {{ $t(`playlists.sources.${source}`) }}
+      </NButton>
+    </div>
 
     <UserPlaylistSkeleton v-if="loading" :count="8" />
 
@@ -83,19 +94,36 @@
       </template>
     </NModal>
 
-    <!-- 落雪 .lxmc 歌单导入 -->
+    <!-- 分享链接、歌单 ID 或落雪文件导入 -->
     <NModal
       v-model="showImport"
-      :title="$t('playlists.lxmc.title')"
-      size="lg"
+      :title="importTitle(importSource)"
+      :size="isLxmc ? 'lg' : 'md'"
       :mask-closable="!importing"
       :esc-closable="!importing"
       :show-close="!importing"
       @close="resetImportFlow"
     >
-      <p class="lxmc__lede">{{ $t('playlists.lxmc.lede') }}</p>
+      <div v-if="!isLxmc" class="field">
+        <label class="field__label" for="playlist-source">{{ $t('playlists.linkOrId') }}</label>
+        <NInput
+          id="playlist-source"
+          v-model="sourceInput"
+          :placeholder="$t('playlists.linkOrId')"
+          :disabled="importing || !!importSummary"
+          :invalid="invalidSource"
+          :aria-describedby="invalidSource ? 'source-error' : undefined"
+          @update:model-value="resetImportResult"
+        />
+        <p v-if="invalidSource" id="source-error" class="lxmc-progress__error" role="alert">
+          {{ $t('playlists.invalidSource', { source: $t(`playlists.sources.${importSource}`) }) }}
+        </p>
+      </div>
+
+      <p v-if="isLxmc" class="lxmc__lede">{{ $t('playlists.lxmc.lede') }}</p>
 
       <div
+        v-if="isLxmc"
         class="lxmc-drop"
         :class="{ 'lxmc-drop--over': importDragging, 'lxmc-drop--ready': importFile }"
         @dragenter.prevent="importDragging = true"
@@ -124,8 +152,8 @@
         </button>
       </div>
 
-      <template v-if="lxmcPlaylists.length">
-        <div class="field">
+      <template v-if="!isLxmc || lxmcPlaylists.length">
+        <div v-if="isLxmc" class="field">
           <span class="field__label">{{ $t('playlists.lxmc.sourcePlaylist') }}</span>
           <NSelect
             v-model="importForm.playlistId"
@@ -231,7 +259,7 @@
           icon="sparkles"
           :loading="importing"
           :disabled="!canStartImport"
-          @click="startLxmcImport"
+          @click="startImport"
         >
           {{ $t('playlists.lxmc.start') }}
         </NButton>
@@ -256,6 +284,7 @@ import UserPlaylistSkeleton from '@/components/UserPlaylistSkeleton.vue'
 import AppleMusicImportDialog from '@/components/AppleMusicImportDialog.vue'
 import { PageShell, AmbientBackdrop } from '@/layouts'
 import { t } from '@/i18n'
+import { parsePlaylistSource, playlistSourceFields } from '@/utils/playlistImport.js'
 import { musicCoverUrl } from '@/utils/coverImage'
 
 const toast = useToast()
@@ -275,6 +304,15 @@ const editForm = ref({
   description: ''
 })
 
+const importSources = [...Object.keys(playlistSourceFields), 'apple', 'lxmc']
+const importSource = ref('lxmc')
+const isLxmc = computed(() => importSource.value === 'lxmc')
+const sourceInput = ref('')
+const sourceValue = computed(() => parsePlaylistSource(importSource.value, sourceInput.value))
+const invalidSource = computed(() => !!sourceInput.value.trim() && !sourceValue.value)
+const importTitle = source => source === 'lxmc'
+  ? t('playlists.importLxmc')
+  : t('playlists.importTitle', { source: t(`playlists.sources.${source}`) })
 const showImport = ref(false)
 const showAppleImport = ref(false)
 const importFileInput = ref(null)
@@ -352,9 +390,8 @@ const importPercent = computed(() => {
 })
 
 const canStartImport = computed(() => {
-  if (!importFile.value || !selectedSourceSummary.value || parsingFile.value || importing.value) {
-    return false
-  }
+  if (parsingFile.value || importing.value || importSummary.value) return false
+  if (isLxmc.value ? !importFile.value || !selectedSourceSummary.value : !sourceValue.value) return false
   if (importForm.value.targetMode === 'existing') {
     return !!importForm.value.targetPlaylistId
   }
@@ -598,6 +635,7 @@ function resetImportResult() {
 function resetImportFlow() {
   importAbortController?.abort()
   importAbortController = null
+  sourceInput.value = ''
   importFile.value = null
   parsingFile.value = false
   importDragging.value = false
@@ -615,11 +653,16 @@ function resetImportFlow() {
   }
 }
 
-function openImportDialog() {
+function openImportDialog(source) {
   if (!getToken()) {
     openAuthDialog('login')
     return
   }
+  if (source === 'apple') {
+    showAppleImport.value = true
+    return
+  }
+  importSource.value = source
   resetImportFlow()
   showImport.value = true
 }
@@ -726,8 +769,8 @@ function statusLabel(status) {
   return key ? t(`playlists.lxmc.${key}`) : status
 }
 
-const startLxmcImport = async () => {
-  if (!canStartImport.value || !selectedSourceSummary.value) return
+const startImport = async () => {
+  if (!canStartImport.value) return
 
   const localImportSession = captureMutationSession()
   resetImportResult()
@@ -740,33 +783,37 @@ const startLxmcImport = async () => {
   importAbortController = controller
 
   try {
-    const formData = new FormData()
-    formData.append('file', importFile.value, importFile.value.name)
-    formData.append('playlistId', importForm.value.playlistId)
+    const formData = isLxmc.value ? new FormData() : new URLSearchParams()
+    if (isLxmc.value) {
+      formData.append('file', importFile.value, importFile.value.name)
+      formData.append('playlistId', importForm.value.playlistId)
+    } else {
+      formData.append(playlistSourceFields[importSource.value], sourceValue.value)
+    }
     if (importForm.value.targetMode === 'existing') {
       formData.append('targetPlaylistId', importForm.value.targetPlaylistId)
     } else {
       formData.append('targetPlaylistName', importForm.value.targetPlaylistName.trim())
     }
 
-    const response = await fetch(`${API_CONFIG.BASE_URL}/loser/lxmc/pull`, {
+    const response = await fetch(`${API_CONFIG.BASE_URL}/loser/${importSource.value}/pull`, {
       method: 'POST',
       body: formData,
       cache: 'no-store',
       signal: controller.signal
     })
     const contentType = response.headers.get('Content-Type') || ''
-    if (!response.ok || contentType.includes('application/json')) {
+    if (!response.ok || !contentType.includes('text/event-stream')) {
       const data = await response.json().catch(() => ({}))
       if (response.status === 401) {
         closeImportDialog()
         openAuthDialog('login')
         return
       }
-      throw new Error(data.message || t('playlists.lxmc.importFailed'))
+      throw new Error(data.message || data.msg || t('playlists.lxmc.failed'))
     }
     if (!response.body) {
-      throw new Error(t('playlists.lxmc.importFailed'))
+      throw new Error(t('playlists.lxmc.failed'))
     }
 
     await consumeSseStream(response.body, handleImportEvent)
@@ -775,8 +822,8 @@ const startLxmcImport = async () => {
     }
   } catch (error) {
     if (error.name === 'AbortError') return
-    console.error('落雪歌单导入失败:', error)
-    importError.value = error.message || t('playlists.lxmc.importFailed')
+    console.error('歌单导入失败:', error)
+    importError.value = error.message || t('playlists.lxmc.failed')
     toast.error(importError.value)
   } finally {
     if (importAbortController === controller) {
@@ -829,7 +876,7 @@ const handleImportEvent = (event, data) => {
     return
   }
   if (event === 'error') {
-    importError.value = data.message || t('playlists.lxmc.importFailed')
+    importError.value = data.message || data.msg || t('playlists.lxmc.failed')
     toast.error(importError.value)
   }
 }
@@ -870,19 +917,20 @@ function emitSseBlock(block, onEvent) {
   try {
     onEvent(event, JSON.parse(raw))
   } catch (error) {
-    console.error('落雪歌单进度事件解析失败:', raw, error)
+    console.error('歌单进度事件解析失败:', raw, error)
   }
 }
 
 onMounted(async () => {
-  if (route.query.import === 'lxmc' && !getToken()) {
+  const source = route.query.import
+  if (importSources.includes(source) && !getToken()) {
     openAuthDialog('login')
     return
   }
   await fetchPlaylists()
-  if (route.query.import !== 'lxmc') return
+  if (!importSources.includes(source)) return
   router.replace({ path: '/playlists' })
-  openImportDialog()
+  openImportDialog(source)
 })
 </script>
 
@@ -913,6 +961,29 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--n-space-3);
+}
+
+.imports {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--n-space-2);
+  margin-bottom: var(--n-space-6);
+}
+
+.imports__label {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  margin-right: var(--n-space-2);
+  color: var(--n-text-muted);
+  font-size: var(--n-text-sm);
+  font-weight: var(--n-weight-medium);
+}
+
+.imports :deep(.n-btn) {
+  padding-inline: var(--n-space-3);
+  font-size: var(--n-text-sm);
 }
 
 /* ==================== 卡片网格 ==================== */
@@ -1293,6 +1364,21 @@ onMounted(async () => {
 
   .head__actions :deep(.n-btn) {
     flex: 1;
+  }
+
+  .imports {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .imports__label {
+    grid-column: 1 / -1;
+  }
+
+  .imports :deep(.n-btn) {
+    white-space: normal;
+    line-height: var(--n-leading-normal);
+    padding-inline: var(--n-space-1);
   }
 
   .lxmc-targets {

@@ -593,6 +593,18 @@ export default {
     updateFailed: 'Failed to update playlist',
     deleteSuccess: 'Playlist deleted',
     deleteFailed: 'Failed to delete playlist',
+    importFrom: 'Import from',
+    importTitle: 'Import a playlist from {source}',
+    linkOrId: 'Playlist link or ID',
+    invalidSource: 'Paste a full {source} playlist link or enter the playlist ID.',
+    sources: {
+      netease: 'NetEase Cloud Music',
+      qq: 'QQ Music',
+      kugou: 'Kugou Music',
+      qishui: 'Qishui Music',
+      apple: 'Apple Music',
+      lxmc: 'LX Music',
+    },
     importLxmc: 'Import LX Music playlist',
     lxmc: {
       title: 'Import LX Music playlist',

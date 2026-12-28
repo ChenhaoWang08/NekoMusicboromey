@@ -659,6 +659,18 @@ export default {
     updateFailed: '歌单更新失败',
     deleteSuccess: '歌单删除成功',
     deleteFailed: '歌单删除失败',
+    importFrom: '导入歌单',
+    importTitle: '导入{source}歌单',
+    linkOrId: '歌单分享链接或 ID',
+    invalidSource: '无法识别{source}歌单，请粘贴完整歌单链接或填写歌单 ID。',
+    sources: {
+      netease: '网易云音乐',
+      qq: 'QQ 音乐',
+      kugou: '酷狗音乐',
+      qishui: '汽水音乐',
+      apple: 'Apple Music',
+      lxmc: '落雪音乐',
+    },
     importLxmc: '导入落雪歌单',
     lxmc: {
       title: '导入落雪歌单',

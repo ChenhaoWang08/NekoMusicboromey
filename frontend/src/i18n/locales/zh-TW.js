@@ -544,6 +544,18 @@ export default {
     updateFailed: '歌單更新失敗',
     deleteSuccess: '歌單刪除成功',
     deleteFailed: '歌單刪除失敗',
+    importFrom: '匯入歌單',
+    importTitle: '匯入{source}歌單',
+    linkOrId: '歌單分享連結或 ID',
+    invalidSource: '無法辨識{source}歌單，請貼上完整歌單連結或輸入歌單 ID。',
+    sources: {
+      netease: '網易雲音樂',
+      qq: 'QQ 音樂',
+      kugou: '酷狗音樂',
+      qishui: '汽水音樂',
+      apple: 'Apple Music',
+      lxmc: '落雪音樂',
+    },
   },
   favorites: {
     title: '我的收藏',

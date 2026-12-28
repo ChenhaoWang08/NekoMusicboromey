@@ -26,7 +26,8 @@ stations, and anime-music communities.
   your own backend. Music recognition does not depend on a third-party recognition API.
 - **NekoAuth single sign-on:** Accounts, passwords, devices, and avatars are managed by
   NekoAuth. Native clients never store passwords.
-- **Playlist migration:** Web imports LX Music LXMC / `.lxmc` files, while Android and PC
+- **Playlist migration:** On the web, open **My playlists** to import from NetEase Cloud Music,
+  QQ Music, Kugou Music, Qishui Music, Apple Music, and LX Music (`.lxmc` files). Android and PC
   import playlists from NetEase Cloud Music, QQ Music, and Kugou Music.
 - **Real-time recognition:** Clients stream 16 kHz PCM over WebSocket while the server
   continuously matches the sample against the self-hosted catalog.
@@ -37,7 +38,7 @@ stations, and anime-music communities.
 
 | Platform | Form | Stack | Highlights |
 | --- | --- | --- | --- |
-| Web | Online player | Vue 3 + Vite | Responsive desktop/mobile UI; LXMC playlist import |
+| Web | Online player | Vue 3 + Vite | Responsive desktop/mobile UI; playlist import from six sources |
 | Android | Native app | Kotlin + Jetpack Compose | Background recognition; in-app NekoAuth login |
 | PC | Desktop app | Qt 6 + C++ | Windows / Linux / macOS; system-browser login |
 | Backend | Shared server | Java 27 + Jetty 12 | MySQL, Redis, FFmpeg, fingerprint index, and all APIs |

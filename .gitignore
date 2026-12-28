@@ -160,6 +160,6 @@ backend/src/main/resources/GeoIP/*.dat
 
 backend/src/main/resources/site/*
 
-# Apple Music 站点私钥与本机解密密钥
+# 站点私钥与本机密钥
 .neko-secrets/
 *.p8

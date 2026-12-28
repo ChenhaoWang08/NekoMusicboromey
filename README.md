@@ -19,7 +19,7 @@ Android 与 PC，支持站内曲库搜索、播放、收藏、歌单、评论、
 - **多端统一**：Web、Android、PC 共用账户、曲库、收藏与歌单；Web 同时适配桌面和手机屏幕。
 - **私有曲库**：音频、封面、歌词和声纹索引均由自己的后端提供，不依赖第三方识曲 API。
 - **NekoAuth 单点登录**：账号、密码、登录设备与头像统一由 NekoAuth 管理，客户端不保存密码。
-- **歌单迁移**：Web 端「我的歌单」支持从网易云音乐、QQ 音乐、酷狗音乐、汽水音乐、Apple Music 和落雪音乐（`.lxmc` 文件）导入歌单。Android / PC 支持网易云、QQ 音乐、酷狗歌单迁入。
+- **歌单迁移**：Web 端「我的歌单」支持从网易云音乐、QQ 音乐、酷狗音乐、汽水音乐和落雪音乐（`.lxmc` 文件）导入歌单。Android / PC 支持网易云、QQ 音乐、酷狗歌单迁入。
 - **实时听歌识曲**：客户端通过 WebSocket 持续发送 16 kHz PCM，服务端在自有曲库中实时匹配。
 - **社区能力**：歌曲评论、楼层回复、IP 归属地、每日推荐、推荐歌单与一起听。
 
@@ -27,7 +27,7 @@ Android 与 PC，支持站内曲库搜索、播放、收藏、歌单、评论、
 
 | 平台 | 形态 | 技术栈 | 说明 |
 | --- | --- | --- | --- |
-| Web | 在线播放器 | Vue 3 + Vite | 桌面与移动端自适应，支持六种歌单导入来源 |
+| Web | 在线播放器 | Vue 3 + Vite | 桌面与移动端自适应，支持五种歌单导入来源 |
 | Android | 原生客户端 | Kotlin + Jetpack Compose | 后台识曲、应用内 NekoAuth 登录 |
 | PC | 桌面客户端 | Qt 6 + C++ | Windows / Linux / macOS，系统浏览器登录 |
 | Backend | 统一服务端 | Java 27 + Jetty 12 + Rust | MySQL、Redis、FFmpeg、声纹索引与全部 API |
@@ -130,28 +130,6 @@ HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 默认配置使用 `video_render.pipeline: cuda_native`，需要 NVIDIA GPU、驱动和容器工具包，并要求 FFmpeg 具备 NVENC/CUDA。没有 GPU 时，在管理后台「系统设置 → 视频渲染」把 `pipeline` 改为 `cpu_legacy`、把 `video_codec` 改为
 `libx264`（需重启后端），并从 `backend/docker-compose.yaml` 删除 `gpus: all`；在 Docker Desktop 上还需将 `network_mode: host` 改为 `ports: ["65535:65535"]`，并按实际地址修改 MySQL/Redis 的 host。
 
-
-## Apple Music 歌单导入
-
-### 本地资料库（无需 Apple 开发者会员）
-
-在「我的歌单 → Apple Music → 本地资料库」拖入导出文件，选择全部歌曲或一个歌单，确认目标歌单后开始导入。也可以展开「直接粘贴」，按每行一首的 `歌名 - 歌手` 格式粘贴。原文件由浏览器在本机解析，仅提交所选曲目的歌名和歌手及目标歌单。站内歌单可被其他人搜索到。
-
-- 在 [Apple 数据和隐私](https://privacy.apple.com/) 申请 Apple 媒体服务信息拷贝。Apple 可能需要数天准备。收到通知后拖入原始 ZIP，或解压后同时选择 `Apple Music Library Tracks.json` 与 `Apple Music Library Playlists.json`。
-- 使用 iTunes 可选择「文件 → 资料库 → 导出资料库」生成 XML。也支持以制表符分隔歌名和歌手的 TXT 文件。
-- 只匹配站内曲库，按顺序添加并去重。未匹配歌曲可在完成后查看。大歌单会分批提交，导入期间请保持网页打开。
-
-### 在线导入（需要 Apple 开发者配置）
-
-在 Apple 开发者后台[创建启用 MusicKit 的媒体标识和私钥](https://developer.apple.com/musickit/)，然后进入「管理中心 → 系统设置 → Apple Music 导入」。
-
-1. 填写团队的 Team ID 和密钥的 Key ID，选择对应的 `.p8` 私钥文件。
-2. 在「网页授权地址」填写实际访问本站的 HTTPS 来源，例如 `https://music.nekocore.cn`。非默认端口需保留，请勿填写路径。留空时在线导入仅支持公开链接。
-3. 保存后立即生效。以前手动填写的开发者令牌不能代替签名私钥，更新后需完成上述设置。
-
-用户进入「我的歌单 → Apple Music」，可以在「分享链接」中粘贴公开歌单链接，也可以选择「在线授权」，点击「连接 Apple Music」并在 Apple 窗口中授权。选择歌单后默认新建同名歌单，也可以追加到已有歌单。在「在线授权」中可断开连接。
-
-数据库保存加密后的私钥。请单独安全备份运行目录的 `.neko-secrets/apple-music.key`（Docker 中位于 `/app` 下），迁移时和数据库一同恢复。文件丢失时需重新选择原始 `.p8` 文件并保存。
 
 ## 账号体系（NekoAuth）
 

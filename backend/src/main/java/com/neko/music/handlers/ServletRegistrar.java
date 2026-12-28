@@ -308,13 +308,6 @@ public final class ServletRegistrar {
         ServletHolder qishuiDetailHolder = new ServletHolder(new QishuiPlaylistDetailHandler());
         context.addServlet(qishuiDetailHolder, "/loser/qishui/getSongListDetail");
 
-        // Apple Music：独立元数据接口，复用既有站内匹配与 Fetch 扩展点。
-        context.addServlet(new ServletHolder(new AppleMusicImportHandler()), "/loser/apple/web-token");
-        ServletHolder appleLibraryHolder = new ServletHolder(new AppleMusicImportHandler());
-        context.addServlet(appleLibraryHolder, "/loser/apple/library");
-        ServletHolder appleImportHolder = new ServletHolder(new AppleMusicImportHandler());
-        context.addServlet(appleImportHolder, "/loser/apple/pull");
-
         // 落雪 .lxmc 文件：先解析歌单列表，再上传同一文件按所选歌单发起后台匹配导入
         long lxmcMaxBytes = com.neko.music.service.LxmcPlaylistParser.MAX_COMPRESSED_BYTES;
         jakarta.servlet.MultipartConfigElement lxmcMultipartConfig =

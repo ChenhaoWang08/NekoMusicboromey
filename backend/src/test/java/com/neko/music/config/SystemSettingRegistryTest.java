@@ -19,22 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SystemSettingRegistryTest {
 
     @Test
-    @DisplayName("Apple Music 仅登记签发所需设置，私钥只写不读")
-    void appleMusicSettings() {
-        var keys = new HashSet<String>();
-        for (var setting : SystemSettingRegistry.all()) {
-            if (!setting.key().startsWith("apple_import.")) continue;
-            keys.add(setting.key());
-            assertEquals(SystemSettingDefinition.Group.APPLE_MUSIC, setting.group());
-            assertEquals("apple_import.private_key".equals(setting.key()), setting.secret());
-            assertFalse(setting.restartRequired());
-            assertTrue(setting.defaultValue().isEmpty());
-        }
-        assertEquals(Set.of("apple_import.team_id", "apple_import.key_id", "apple_import.private_key",
-                "apple_import.web_origin"), keys);
-    }
-
-    @Test
     @DisplayName("键唯一、不可为空")
     void keysAreUniqueAndNonBlank() {
         Set<String> seen = new HashSet<>();

@@ -69,16 +69,6 @@ public final class SystemSettingRegistry {
             text("oauth.scopes", Group.AUTH, "授权范围", "openid profile email roles",
                     "空格分隔；接入 NekoMusic 至少需要 openid profile email，建议保留 roles 以便后续权限映射"),
 
-            // ---------- Apple Music 歌单导入 ----------
-            text("apple_import.team_id", Group.APPLE_MUSIC, "Team ID", "",
-                    "Apple 开发者账号的团队 ID，10 位大写字母或数字"),
-            text("apple_import.key_id", Group.APPLE_MUSIC, "Key ID", "",
-                    "启用了 MusicKit 的密钥 ID，需与下方 .p8 文件对应"),
-            secret("apple_import.private_key", Group.APPLE_MUSIC, "MusicKit 私钥（.p8）",
-                    "选择 Apple 开发者后台下载的 .p8 文件。保存后不可查看，清除后停用 Apple Music 导入"),
-            text("apple_import.web_origin", Group.APPLE_MUSIC, "网页授权地址", "",
-                    "填写用户访问本站的 HTTPS 地址（如 https://music.nekocore.cn），不含路径。留空时仅支持公开歌单"),
-
             // ---------- 邮件 ----------
             text("smtp.host", Group.MAIL, "SMTP 主机", "", "例如 smtp.qq.com；留空则无法发送验证码邮件"),
             number("smtp.port", Group.MAIL, "SMTP 端口", "465", 1, 65535, "常见 465(SSL) / 587(TLS) / 25"),

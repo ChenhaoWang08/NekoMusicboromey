@@ -668,7 +668,6 @@ export default {
       qq: 'QQ 音乐',
       kugou: '酷狗音乐',
       qishui: '汽水音乐',
-      apple: 'Apple Music',
       lxmc: '落雪音乐',
     },
     importLxmc: '导入落雪歌单',

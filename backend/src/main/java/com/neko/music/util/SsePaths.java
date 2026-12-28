@@ -28,7 +28,6 @@ public final class SsePaths {
             "/loser/qq/pull",
             "/loser/kugou/pull",
             "/loser/qishui/pull",
-            "/loser/apple/pull",
             "/loser/lxmc/pull");
 
     private SsePaths() {

@@ -27,7 +27,7 @@ stations, and anime-music communities.
 - **NekoAuth single sign-on:** Accounts, passwords, devices, and avatars are managed by
   NekoAuth. Native clients never store passwords.
 - **Playlist migration:** On the web, open **My playlists** to import from NetEase Cloud Music,
-  QQ Music, Kugou Music, Qishui Music, Apple Music, and LX Music (`.lxmc` files). Android and PC
+  QQ Music, Kugou Music, Qishui Music, and LX Music (`.lxmc` files). Android and PC
   import playlists from NetEase Cloud Music, QQ Music, and Kugou Music.
 - **Real-time recognition:** Clients stream 16 kHz PCM over WebSocket while the server
   continuously matches the sample against the self-hosted catalog.
@@ -38,7 +38,7 @@ stations, and anime-music communities.
 
 | Platform | Form | Stack | Highlights |
 | --- | --- | --- | --- |
-| Web | Online player | Vue 3 + Vite | Responsive desktop/mobile UI; playlist import from six sources |
+| Web | Online player | Vue 3 + Vite | Responsive desktop/mobile UI; playlist import from five sources |
 | Android | Native app | Kotlin + Jetpack Compose | Background recognition; in-app NekoAuth login |
 | PC | Desktop app | Qt 6 + C++ | Windows / Linux / macOS; system-browser login |
 | Backend | Shared server | Java 27 + Jetty 12 | MySQL, Redis, FFmpeg, fingerprint index, and all APIs |
@@ -153,16 +153,6 @@ GPU, driver, container toolkit, and an FFmpeg build with NVENC/CUDA support. Wit
 - Remove `gpus: all` from `backend/docker-compose.yaml`.
 - On Docker Desktop, replace `network_mode: host` with `ports: ["65535:65535"]`, and change
   the MySQL/Redis hosts to the addresses that are reachable from the container.
-
-## Apple Music playlist import
-
-[Create a MusicKit media identifier and key](https://developer.apple.com/musickit/). Open **管理中心 → 系统设置 → Apple Music 导入**, enter the Team ID and Key ID, and select the corresponding `.p8` file. Sites upgrading from a manually supplied developer token must configure these credentials again.
-
-Set the web origin to the HTTPS origin users visit, including any nondefault port and omitting paths, then save. A blank origin allows public playlist links only. Changes apply immediately.
-
-In **My playlists → Apple Music**, users can paste a public playlist link or connect their Apple Music account through Apple's authorization window. They can create a playlist with the original name, append to an existing one, or disconnect their account.
-
-The database stores the encrypted private key. Back up `.neko-secrets/apple-music.key` separately and securely from the working directory (`/app` in Docker). Restore it when moving the database, or upload the original `.p8` file again.
 
 ## Account System (NekoAuth)
 

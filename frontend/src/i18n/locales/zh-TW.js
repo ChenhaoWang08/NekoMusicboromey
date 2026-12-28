@@ -553,7 +553,6 @@ export default {
       qq: 'QQ 音樂',
       kugou: '酷狗音樂',
       qishui: '汽水音樂',
-      apple: 'Apple Music',
       lxmc: '落雪音樂',
     },
   },

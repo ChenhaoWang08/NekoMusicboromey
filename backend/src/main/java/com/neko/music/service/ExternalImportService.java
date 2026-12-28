@@ -42,7 +42,6 @@ public class ExternalImportService {
     public static final String SOURCE_KUGOU = "kugou";
     public static final String SOURCE_QISHUI = "qishui";
     public static final String SOURCE_LXMC = "lxmc";
-    public static final String SOURCE_APPLE = "apple";
 
     public static final String STATUS_IMPORTED = "imported";
     public static final String STATUS_EXISTED = "existed";
@@ -68,10 +67,7 @@ public class ExternalImportService {
     private final ExecutorService executor;
     private final ExecutorService trackExecutor;
 
-    public record Track(String sourceId, String title, String artist, String album, int durationMs) {
-        public Track(String sourceId, String title, String artist) {
-            this(sourceId, title, artist, "", 0);
-        }
+    public record Track(String sourceId, String title, String artist) {
     }
 
     public record TrackResult(int index, int total, String source, String sourceId, String title, String artist,
@@ -165,17 +161,6 @@ public class ExternalImportService {
                 listener);
     }
 
-    /** Apple Music 元数据已解析；复用原有匹配、插件补全、权限校验及有序追加流程。 */
-    public void startAppleImport(List<Track> tracks, ImportTarget target, Listener listener) {
-        submit(target, () -> runMatchedImport(SOURCE_APPLE, "Apple Music 歌单为空或不可访问",
-                tracks, target, listener), listener);
-    }
-
-    /** 用户自带清单只匹配站内歌曲，不将未经验证的输入发给外部插件。 */
-    public void startAppleLocalImport(List<Track> tracks, ImportTarget target, Listener listener) {
-        submit(target, () -> runMatchedImport(SOURCE_APPLE, "歌曲清单为空", tracks, target, listener, true), listener);
-    }
-
     public void shutdown() {
         trackExecutor.shutdownNow();
         executor.shutdown();
@@ -254,11 +239,6 @@ public class ExternalImportService {
     /** QQ / 酷狗等只提供元数据的歌单：先在站内曲库匹配，未命中再交由 Fetch 插件处理。 */
     private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
                                   ImportTarget target, Listener listener) {
-        runMatchedImport(source, emptyMessage, tracks, target, listener, false);
-    }
-
-    private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
-                                  ImportTarget target, Listener listener, boolean localOnly) {
         if (tracks.isEmpty()) {
             listener.onError(emptyMessage);
             notifyImportFailed(target, emptyMessage);
@@ -277,11 +257,8 @@ public class ExternalImportService {
                         STATUS_EXISTED, matched.get().id(), false, null);
             }
 
-            if (localOnly) {
-                return result(source, index, total, track, STATUS_FAILED, null, false, "站内未匹配到歌曲");
-            }
             ExternalFetchResult fetched = ExternalFetchBridge.fetch(
-                    new ExternalFetchRequest(source, track.sourceId(), track.title(), track.artist(), track.album(), track.durationMs()),
+                    new ExternalFetchRequest(source, track.sourceId(), track.title(), track.artist(), "", 0),
                     progressListener(index, total, track.sourceId(), trackListener));
             if (fetched.success() && fetched.musicId() != null) {
                 return result(source, index, total, track,

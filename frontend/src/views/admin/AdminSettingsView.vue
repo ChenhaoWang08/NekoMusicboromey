@@ -8,13 +8,13 @@
         </p>
       </div>
       <div class="subpage__actions">
-        <NButton variant="secondary" icon="rotate-ccw" :disabled="loading || saving || readingKey" @click="loadSettings">
+        <NButton variant="secondary" icon="rotate-ccw" :disabled="loading || saving" @click="loadSettings">
           重新加载
         </NButton>
         <NButton
           variant="primary"
           icon="check"
-          :disabled="loading || saving || readingKey || !hasChanges"
+          :disabled="loading || saving || !hasChanges"
           @click="saveChanges"
         >
           保存修改<span v-if="changedCount">（{{ changedCount }}）</span>
@@ -93,27 +93,7 @@
             </label>
 
             <div v-else-if="item.secret" class="secret">
-              <template v-if="item.key === 'apple_import.private_key'">
-                <input
-                  :id="`set-${item.key}`"
-                  type="file"
-                  accept=".p8"
-                  hidden
-                  :disabled="saving || readingKey"
-                  @change="readAppleKey(item.key, $event.target)"
-                />
-                <NButton
-                  icon="file-up"
-                  :loading="readingKey"
-                  :disabled="saving"
-                  @click="chooseAppleKey(item.key)"
-                >选择 .p8 文件</NButton>
-                <span role="status">
-                  {{ secretTouched[item.key] ? (form[item.key] ? '待保存' : '待清除') : item.configured ? '已配置' : '未配置' }}
-                </span>
-              </template>
               <NInput
-                v-else
                 :id="`set-${item.key}`"
                 type="password"
                 :model-value="form[item.key]"
@@ -122,12 +102,12 @@
                 @update:model-value="onSecretInput(item.key, $event)"
               />
               <NButton
-                v-if="item.configured || (item.key === 'apple_import.private_key' && form[item.key])"
+                v-if="item.configured"
                 size="sm"
                 variant="ghost"
                 icon="trash-2"
                 title="清除该项"
-                :disabled="saving || readingKey"
+                :disabled="saving"
                 @click="clearSecret(item.key)"
               />
             </div>
@@ -191,7 +171,6 @@ const groups = ref([])
 const activeGroup = ref('')
 const loading = ref(false)
 const saving = ref(false)
-const readingKey = ref(false)
 const loadError = ref('')
 const restartHint = ref('')
 
@@ -222,29 +201,6 @@ const hasChanges = computed(() => changedCount.value > 0)
 const onSecretInput = (key, value) => {
   form[key] = value ?? ''
   secretTouched[key] = true
-}
-
-function chooseAppleKey(key) {
-  document.getElementById(`set-${key}`)?.click()
-}
-
-async function readAppleKey(key, input) {
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  readingKey.value = true
-  try {
-    if (!/\.p8$/i.test(file.name) || file.size > 8192) throw new Error()
-    const pem = (await file.text()).trim()
-    if (!pem.startsWith('-----BEGIN PRIVATE KEY-----') || !pem.endsWith('-----END PRIVATE KEY-----')) {
-      throw new Error()
-    }
-    onSecretInput(key, pem)
-  } catch {
-    toast.error('请选择 Apple 开发者后台下载的 MusicKit .p8 私钥文件')
-  } finally {
-    readingKey.value = false
-  }
 }
 
 const clearSecret = (key) => {
@@ -289,7 +245,7 @@ const loadSettings = async () => {
 }
 
 const saveChanges = async () => {
-  if (!hasChanges.value || readingKey.value) return
+  if (!hasChanges.value) return
   const values = {}
   for (const key of changedKeys.value) {
     values[key] = form[key] ?? ''
@@ -297,10 +253,6 @@ const saveChanges = async () => {
   saving.value = true
   try {
     const result = await saveAdminSettings(values)
-    for (const key of Object.keys(secretTouched)) {
-      delete form[key]
-      delete secretTouched[key]
-    }
     toast.success(`已保存 ${result.updated} 项设置`)
     restartHint.value = result.restartRequired.length
       ? result.restartRequired

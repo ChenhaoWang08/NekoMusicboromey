@@ -66,8 +66,6 @@
       <NButton variant="primary" icon="plus" @click="goToCreatePlaylist">{{ $t('playlists.create') }}</NButton>
     </NCard>
 
-    <AppleMusicImportDialog v-model="showAppleImport" :playlists="playlists.filter(p => isPlaylistOwner(p.userId))" :consume-sse="consumeSseStream" @complete="fetchPlaylists" />
-
     <!-- 编辑歌单 -->
     <NModal v-model="showEdit" :title="$t('playlists.editTitle')">
       <div class="field">
@@ -281,7 +279,6 @@ import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard, NInput, NModal, NSelect, NSpinner, NTag } from '@/ui'
 import UserPlaylistSkeleton from '@/components/UserPlaylistSkeleton.vue'
-import AppleMusicImportDialog from '@/components/AppleMusicImportDialog.vue'
 import { PageShell, AmbientBackdrop } from '@/layouts'
 import { t } from '@/i18n'
 import { parsePlaylistSource, playlistSourceFields } from '@/utils/playlistImport.js'
@@ -304,7 +301,7 @@ const editForm = ref({
   description: ''
 })
 
-const importSources = [...Object.keys(playlistSourceFields), 'apple', 'lxmc']
+const importSources = [...Object.keys(playlistSourceFields), 'lxmc']
 const importSource = ref('lxmc')
 const isLxmc = computed(() => importSource.value === 'lxmc')
 const sourceInput = ref('')
@@ -314,7 +311,6 @@ const importTitle = source => source === 'lxmc'
   ? t('playlists.importLxmc')
   : t('playlists.importTitle', { source: t(`playlists.sources.${source}`) })
 const showImport = ref(false)
-const showAppleImport = ref(false)
 const importFileInput = ref(null)
 const importFile = ref(null)
 const parsingFile = ref(false)
@@ -656,10 +652,6 @@ function resetImportFlow() {
 function openImportDialog(source) {
   if (!getToken()) {
     openAuthDialog('login')
-    return
-  }
-  if (source === 'apple') {
-    showAppleImport.value = true
     return
   }
   importSource.value = source

@@ -154,6 +154,16 @@ GPU, driver, container toolkit, and an FFmpeg build with NVENC/CUDA support. Wit
 - On Docker Desktop, replace `network_mode: host` with `ports: ["65535:65535"]`, and change
   the MySQL/Redis hosts to the addresses that are reachable from the container.
 
+## Apple Music playlist import
+
+[Create a MusicKit media identifier and key](https://developer.apple.com/musickit/). Open **管理中心 → 系统设置 → Apple Music 导入**, enter the Team ID and Key ID, and select the corresponding `.p8` file. Sites upgrading from a manually supplied developer token must configure these credentials again.
+
+Set the web origin to the HTTPS origin users visit, including any nondefault port and omitting paths, then save. A blank origin allows public playlist links only. Changes apply immediately.
+
+In **My playlists → Apple Music**, users can paste a public playlist link or connect their Apple Music account through Apple's authorization window. They can create a playlist with the original name, append to an existing one, or disconnect their account.
+
+The database stores the encrypted private key. Back up `.neko-secrets/apple-music.key` separately and securely from the working directory (`/app` in Docker). Restore it when moving the database, or upload the original `.p8` file again.
+
 ## Account System (NekoAuth)
 
 NekoAuth is the single source of truth for accounts, passwords, login sessions, and user

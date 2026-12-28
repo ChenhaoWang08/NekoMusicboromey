@@ -11,6 +11,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * 「修改系统设置」到底改了什么。
@@ -19,6 +20,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 要写出「原值 → 新值」、没变的项不能凭空记一条、敏感项绝不能把明文写进日志库。</p>
  */
 class AdminSettingsHandlerTest {
+    @Test
+    void appleSettingsValidateBeforeSave() throws Exception {
+        String origin = "apple_import.web_origin";
+        assertEquals("https://music.example.org", AdminSettingsHandler.normalizeAppleSetting(
+                origin, "https://Music.example.org:443/"));
+        assertEquals("http://localhost:5173", AdminSettingsHandler.normalizeAppleSetting(
+                origin, "http://localhost:5173/"));
+        for (String invalid : List.of("http://music.example.org", "https://example.org/music",
+                "https://user@example.org", "https://*.example.org", "https://example.org?foo=bar")) {
+            assertThrows(IllegalArgumentException.class, () -> AdminSettingsHandler.normalizeAppleSetting(origin, invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () ->
+                AdminSettingsHandler.normalizeAppleSetting("apple_import.key_id", "invalid"));
+        assertThrows(IllegalArgumentException.class, () ->
+                AdminSettingsHandler.normalizeAppleSetting("apple_import.private_key", "invalid"));
+        String key = "apple_import.private_key";
+        assertFalse(OperationAudit.describe(AdminSettingsHandler.settingChanges(
+                Map.of(key, "private-data-1"), Map.of(key, "private-data-2"))).contains("private-data"));
+    }
+
 
     @Test
     @DisplayName("非敏感项：写出标签与「原值 → 新值」")

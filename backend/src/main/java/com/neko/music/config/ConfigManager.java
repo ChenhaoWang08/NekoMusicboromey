@@ -45,7 +45,7 @@ public class ConfigManager {
     private String oauthInternalBaseUrl = "http://127.0.0.1:65534";
     private String oauthClientId = "";
     private String oauthClientSecret = "";
-    private volatile String appleImportDeveloperToken = "";
+    private volatile AppleMusicCredentials appleMusicCredentials;
     private String oauthRedirectUri = "https://music.nekocore.cn/sso/nekocore/callback";
     private String oauthScopes = "openid profile email roles";
     
@@ -292,9 +292,11 @@ public class ConfigManager {
                     }
                 }
                 
-                JsonNode appleImportNode = configNode.get("apple_import");
-                if (appleImportNode != null && appleImportNode.has("developer_token")) {
-                    appleImportDeveloperToken = appleImportNode.get("developer_token").asText("").trim();
+                try {
+                    appleMusicCredentials = AppleMusicCredentials.load(configNode.path("apple_import"));
+                } catch (IOException | java.security.GeneralSecurityException | RuntimeException e) {
+                    appleMusicCredentials = null;
+                    logger.error("Apple Music 私钥无法读取，请检查本机密钥文件或在系统设置中重新上传 .p8 文件");
                 }
 
                 JsonNode oauthNode = configNode.get("oauth");
@@ -865,8 +867,8 @@ public class ConfigManager {
         return oauthClientId == null ? "" : oauthClientId.trim();
     }
 
-    public String getAppleImportDeveloperToken() {
-        return appleImportDeveloperToken;
+    public AppleMusicCredentials getAppleMusicCredentials() {
+        return appleMusicCredentials;
     }
 
     public String getOAuthClientSecret() {

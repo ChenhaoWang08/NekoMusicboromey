@@ -46,9 +46,9 @@ class SecurityHeadersFilterTest {
     @Test
     @DisplayName("策略被锁定：关键项收紧、前端依赖项缺失都在这里被拦下")
     void contentSecurityPolicyIsPinned() {
-        assertEquals("default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+        assertEquals("default-src 'self'; script-src 'self' 'unsafe-eval' https://js-cdn.music.apple.com/musickit/v3/; style-src 'self' 'unsafe-inline'; "
                         + "img-src 'self' data: blob: https: http:; media-src 'self' blob:; "
-                        + "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+                        + "font-src 'self' data:; connect-src 'self' https://api.music.apple.com https://play.itunes.apple.com; worker-src 'self' blob:; "
                         + "child-src 'self'; frame-src 'self'; manifest-src 'self'; object-src 'none'; "
                         + "base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
                 SecurityHeadersFilter.CONTENT_SECURITY_POLICY);

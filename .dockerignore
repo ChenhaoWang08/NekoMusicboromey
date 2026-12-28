@@ -30,3 +30,6 @@ backend/src/main/resources/native/*
 !backend/src/main/resources/native/linux-x86_64
 backend/src/main/resources/native/linux-x86_64/*
 !backend/src/main/resources/native/linux-x86_64/ffmpeg
+
+**/.neko-secrets
+**/*.p8

@@ -33,6 +33,9 @@ public final class AppleMusicPlaylistClient {
     private static final int MAX_ITEMS = 2_000;
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final int MAX_TOTAL_BODY = 16 * 1024 * 1024;
+    /** 资料库授权失效时，客户端应重新连接 Apple Music。 */
+    public static final class AuthorizationRequiredException extends IOException {}
+
     public record Playlist(String id, String name) {}
     public record CatalogPlaylist(String storefront, String id) {}
 
@@ -149,6 +152,9 @@ public final class AppleMusicPlaylistClient {
             } catch (TimeoutException | ExecutionException e) {
                 future.cancel(true);
                 throw new IOException("Apple Music 请求失败或超时");
+            }
+            if (userToken != null && (response.statusCode() == 401 || response.statusCode() == 403)) {
+                throw new AuthorizationRequiredException();
             }
             if (response.statusCode() != 200) {
                 throw new IOException(switch (response.statusCode()) {

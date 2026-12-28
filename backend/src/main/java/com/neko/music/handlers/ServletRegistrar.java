@@ -309,6 +309,7 @@ public final class ServletRegistrar {
         context.addServlet(qishuiDetailHolder, "/loser/qishui/getSongListDetail");
 
         // Apple Music：独立元数据接口，复用既有站内匹配与 Fetch 扩展点。
+        context.addServlet(new ServletHolder(new AppleMusicImportHandler()), "/loser/apple/web-token");
         ServletHolder appleLibraryHolder = new ServletHolder(new AppleMusicImportHandler());
         context.addServlet(appleLibraryHolder, "/loser/apple/library");
         ServletHolder appleImportHolder = new ServletHolder(new AppleMusicImportHandler());

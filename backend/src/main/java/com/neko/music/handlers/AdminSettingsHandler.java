@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.neko.music.Main;
+import com.neko.music.config.AppleMusicCredentials;
+import com.neko.music.config.AppleMusicKeyStore;
 import com.neko.music.config.SystemSettingDefinition;
 import com.neko.music.config.SystemSettingRegistry;
 import com.neko.music.database.SystemSettingsDatabaseManager;
@@ -133,6 +135,17 @@ public class AdminSettingsHandler extends ApiServlet {
                 normalized = normalize(definition, raw);
             }
 
+            if (definition.group() == SystemSettingDefinition.Group.APPLE_MUSIC) {
+                try {
+                    normalized = normalizeAppleSetting(key, normalized);
+                } catch (IllegalArgumentException e) {
+                    sendErrorResponse(response, 400, e.getMessage());
+                    return;
+                } catch (IOException | UnsupportedOperationException e) {
+                    sendErrorResponse(response, 500, "无法保存 Apple Music 私钥，请检查服务器数据目录权限");
+                    return;
+                }
+            }
             updates.put(key, normalized);
             if (definition.restartRequired()
                     && !normalized.equals(stored.getOrDefault(key, ""))) {
@@ -370,6 +383,33 @@ public class AdminSettingsHandler extends ApiServlet {
                     sb.append(item);
                 }
                 yield sb.toString();
+            }
+        };
+    }
+
+    static String normalizeAppleSetting(String key, String raw) throws IOException {
+        String value = raw.trim();
+        if (value.isEmpty()) return "";
+        return switch (key) {
+            case "apple_import.private_key" -> {
+                try {
+                    yield AppleMusicKeyStore.INSTANCE.seal(value);
+                } catch (java.security.GeneralSecurityException | IllegalArgumentException e) {
+                    throw new IllegalArgumentException("请上传有效的 Apple MusicKit 私钥文件（.p8）");
+                }
+            }
+            case "apple_import.web_origin" -> {
+                try {
+                    yield AppleMusicCredentials.normalizeOrigin(value);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("请填写完整的 HTTPS 网页地址，不含路径、查询或片段");
+                }
+            }
+            default -> {
+                if (!value.matches("[A-Z0-9]{10}")) {
+                    throw new IllegalArgumentException("Apple Team ID 和 Key ID 均须为 10 位大写字母或数字");
+                }
+                yield value;
             }
         };
     }

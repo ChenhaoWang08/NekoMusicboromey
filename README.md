@@ -131,6 +131,18 @@ HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 `libx264`（需重启后端），并从 `backend/docker-compose.yaml` 删除 `gpus: all`；在 Docker Desktop 上还需将 `network_mode: host` 改为 `ports: ["65535:65535"]`，并按实际地址修改 MySQL/Redis 的 host。
 
 
+## Apple Music 歌单导入
+
+在 Apple 开发者后台[创建启用 MusicKit 的媒体标识和私钥](https://developer.apple.com/musickit/)，然后进入「管理中心 → 系统设置 → Apple Music 导入」。
+
+1. 填写团队的 Team ID 和密钥的 Key ID，选择对应的 `.p8` 私钥文件。
+2. 在「网页授权地址」填写实际访问本站的 HTTPS 来源，例如 `https://music.nekocore.cn`。非默认端口需保留，请勿填写路径。留空时只能导入公开链接。
+3. 保存后立即生效。以前手动填写的开发者令牌不能代替签名私钥，更新后需完成上述设置。
+
+用户进入「我的歌单 → Apple Music」，可以直接粘贴公开歌单链接，也可以选择「我的 Apple Music」，点击「连接 Apple Music」并在 Apple 窗口中授权。选择歌单后默认新建同名歌单，也可以追加到已有歌单。在「我的 Apple Music」中可断开连接。
+
+数据库保存加密后的私钥。请单独安全备份运行目录的 `.neko-secrets/apple-music.key`（Docker 中位于 `/app` 下），迁移时和数据库一同恢复。文件丢失时需重新选择原始 `.p8` 文件并保存。
+
 ## 账号体系（NekoAuth）
 
 用户账号、密码、登录会话与用户 Token 的唯一权威源是 NekoAuth。NekoMusic 不再保存用户密码或用户 Token，`users` 表只保留本地业务资料：

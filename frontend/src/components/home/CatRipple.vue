@@ -15,7 +15,7 @@ onUnmounted(() => dispose?.())
 
 <template>
   <div ref="layer" class="cat-ripples" aria-hidden="true">
-    <canvas v-for="i in 3" :key="i" hidden />
+    <canvas hidden />
   </div>
 </template>
 

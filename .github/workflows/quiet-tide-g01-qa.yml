@@ -1,0 +1,44 @@
+name: Quiet Tide G01 基线验收（仅 Fork QA）
+on:
+  push:
+    branches: ['qa/quiet-tide-g01-final']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: 固定基线与范围检查
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code f564e97f7f1c34954e2968f6d6195bd8a57287d3 -- frontend/src backend
+      - run: npm install --no-package-lock --no-audit --no-fund
+        working-directory: frontend
+      - run: node --test frontend/tests/*.test.js
+      - run: npm run build
+        working-directory: frontend
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.57.0
+      - run: python -m playwright install --with-deps chromium firefox webkit
+      - name: 浏览器能力检查（不连接生产）
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              for name in ['chromium','firefox','webkit']:
+                  b=getattr(p,name).launch()
+                  page=b.new_page()
+                  page.set_content('<main>Quiet Tide QA</main>')
+                  assert page.locator('main').inner_text()=='Quiet Tide QA'
+                  print(name,b.version)
+                  b.close()
+          PY

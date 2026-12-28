@@ -166,7 +166,7 @@ onUnmounted(() => {
       'app--player-visible': hasTrack,
       'app--workspace': showSiteNavigation,
     }"
-    :style="{ '--app-header-h': headerHeight + 'px' }"
+    :style="{ '--app-header-h': headerHeight ? headerHeight + 'px' : undefined }"
   >
     <AuthDialog />
 
@@ -180,6 +180,8 @@ onUnmounted(() => {
       :inert="isChromeHeaderHidden || null"
       :aria-hidden="isChromeHeaderHidden || undefined"
     />
+
+    <div class="app-header-space" aria-hidden="true"></div>
 
     <SiteNav v-if="showSiteNavigation" />
 
@@ -253,21 +255,33 @@ main.main--flush {
   }
 }
 
-/* ===== 顶栏：下载页 / 管理后台收起，并同步收拢布局占位 =====
-   这两种页面都没有全站顶栏的用武之地；此处保留挂载只做视觉隐藏，以便过渡与高度观测。
-   用 --app-header-h（JS 实测高度）精确收拢，避免硬编码与移动端换行偏差。 */
+/* 固定在视口顶部，滚动和回弹时不跟随正文移动。 */
+#app > .app-chrome-header {
+  position: fixed;
+  inset: 0 0 auto;
+}
+
 .app-chrome-header {
   transition:
-    margin-bottom var(--n-duration) var(--n-ease),
     transform var(--n-duration) var(--n-ease),
     opacity var(--n-duration) var(--n-ease);
 }
 
 .app-chrome-header--hidden {
-  margin-bottom: calc(-1 * var(--app-header-h, 0px));
   transform: translateY(-100%);
   opacity: 0;
   pointer-events: none;
+}
+
+/* 用顶栏实测高度为导航和正文留位，首次测量前不从 0 播放展开动画。 */
+.app-header-space {
+  flex: none;
+  height: var(--app-header-h, auto);
+  transition: height var(--n-duration) var(--n-ease);
+}
+
+.app-chrome-header--hidden + .app-header-space {
+  height: 0;
 }
 
 /* ===== 页脚：为播放条预留空间，随播放条显隐收放 ===== */
@@ -296,6 +310,7 @@ main.main--flush {
 @media (prefers-reduced-motion: reduce) {
   .app-footer,
   .app-chrome-header,
+  .app-header-space,
   .app-player :deep(.global-player) {
     transition: none;
   }

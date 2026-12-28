@@ -133,13 +133,23 @@ HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 
 ## Apple Music 歌单导入
 
+### 本地资料库（无需 Apple 开发者会员）
+
+在「我的歌单 → Apple Music → 本地资料库」拖入导出文件，选择全部歌曲或一个歌单，确认目标歌单后开始导入。也可以展开「直接粘贴」，按每行一首的 `歌名 - 歌手` 格式粘贴。原文件由浏览器在本机解析，仅提交所选曲目的歌名和歌手及目标歌单。站内歌单可被其他人搜索到。
+
+- 在 [Apple 数据和隐私](https://privacy.apple.com/) 申请 Apple 媒体服务信息拷贝。Apple 可能需要数天准备。收到通知后拖入原始 ZIP，或解压后同时选择 `Apple Music Library Tracks.json` 与 `Apple Music Library Playlists.json`。
+- 使用 iTunes 可选择「文件 → 资料库 → 导出资料库」生成 XML。也支持以制表符分隔歌名和歌手的 TXT 文件。
+- 只匹配站内曲库，按顺序添加并去重。未匹配歌曲可在完成后查看。大歌单会分批提交，导入期间请保持网页打开。
+
+### 在线导入（需要 Apple 开发者配置）
+
 在 Apple 开发者后台[创建启用 MusicKit 的媒体标识和私钥](https://developer.apple.com/musickit/)，然后进入「管理中心 → 系统设置 → Apple Music 导入」。
 
 1. 填写团队的 Team ID 和密钥的 Key ID，选择对应的 `.p8` 私钥文件。
-2. 在「网页授权地址」填写实际访问本站的 HTTPS 来源，例如 `https://music.nekocore.cn`。非默认端口需保留，请勿填写路径。留空时只能导入公开链接。
+2. 在「网页授权地址」填写实际访问本站的 HTTPS 来源，例如 `https://music.nekocore.cn`。非默认端口需保留，请勿填写路径。留空时在线导入仅支持公开链接。
 3. 保存后立即生效。以前手动填写的开发者令牌不能代替签名私钥，更新后需完成上述设置。
 
-用户进入「我的歌单 → Apple Music」，可以直接粘贴公开歌单链接，也可以选择「我的 Apple Music」，点击「连接 Apple Music」并在 Apple 窗口中授权。选择歌单后默认新建同名歌单，也可以追加到已有歌单。在「我的 Apple Music」中可断开连接。
+用户进入「我的歌单 → Apple Music」，可以在「分享链接」中粘贴公开歌单链接，也可以选择「在线授权」，点击「连接 Apple Music」并在 Apple 窗口中授权。选择歌单后默认新建同名歌单，也可以追加到已有歌单。在「在线授权」中可断开连接。
 
 数据库保存加密后的私钥。请单独安全备份运行目录的 `.neko-secrets/apple-music.key`（Docker 中位于 `/app` 下），迁移时和数据库一同恢复。文件丢失时需重新选择原始 `.p8` 文件并保存。
 

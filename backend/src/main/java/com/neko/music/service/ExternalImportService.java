@@ -171,6 +171,11 @@ public class ExternalImportService {
                 tracks, target, listener), listener);
     }
 
+    /** 用户自带清单只匹配站内歌曲，不将未经验证的输入发给外部插件。 */
+    public void startAppleLocalImport(List<Track> tracks, ImportTarget target, Listener listener) {
+        submit(target, () -> runMatchedImport(SOURCE_APPLE, "歌曲清单为空", tracks, target, listener, true), listener);
+    }
+
     public void shutdown() {
         trackExecutor.shutdownNow();
         executor.shutdown();
@@ -249,6 +254,11 @@ public class ExternalImportService {
     /** QQ / 酷狗等只提供元数据的歌单：先在站内曲库匹配，未命中再交由 Fetch 插件处理。 */
     private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
                                   ImportTarget target, Listener listener) {
+        runMatchedImport(source, emptyMessage, tracks, target, listener, false);
+    }
+
+    private void runMatchedImport(String source, String emptyMessage, List<Track> tracks,
+                                  ImportTarget target, Listener listener, boolean localOnly) {
         if (tracks.isEmpty()) {
             listener.onError(emptyMessage);
             notifyImportFailed(target, emptyMessage);
@@ -267,6 +277,9 @@ public class ExternalImportService {
                         STATUS_EXISTED, matched.get().id(), false, null);
             }
 
+            if (localOnly) {
+                return result(source, index, total, track, STATUS_FAILED, null, false, "站内未匹配到歌曲");
+            }
             ExternalFetchResult fetched = ExternalFetchBridge.fetch(
                     new ExternalFetchRequest(source, track.sourceId(), track.title(), track.artist(), track.album(), track.durationMs()),
                     progressListener(index, total, track.sourceId(), trackListener));

@@ -36,6 +36,30 @@ public final class AppleMusicImportHandler extends ApiServlet {
             return;
         }
 
+        if ("/loser/apple/pull".equals(request.getServletPath()) && request.getContentType() != null
+                && "application/json".equalsIgnoreCase(request.getContentType().split(";", 2)[0].trim())) {
+            if (request.getQueryString() != null) {
+                sendErrorResponse(response, 400, "请在 JSON 正文中提交歌曲清单");
+                return;
+            }
+            AppleLocalImport selected;
+            try {
+                selected = AppleLocalImport.read(request.getInputStream());
+            } catch (IllegalArgumentException e) {
+                sendErrorResponse(response, 400, e.getMessage());
+                return;
+            } catch (IOException e) {
+                sendErrorResponse(response, 400, "歌曲清单格式错误");
+                return;
+            }
+            if (selected.targetId() == null && !validTargetName(selected.targetName())) {
+                sendErrorResponse(response, 400, "目标歌单名称无效");
+                return;
+            }
+            startImport(request, response, userId, selected.targetId(), selected.targetName(), selected.tracks(), true);
+            return;
+        }
+
         if (request.getQueryString() != null || request.getContentLengthLong() > 16_384) {
             sendErrorResponse(response, 400, "请使用 POST 表单请求，不要在 URL 中携带参数或授权令牌");
             return;
@@ -79,7 +103,7 @@ public final class AppleMusicImportHandler extends ApiServlet {
             } else {
                 targetName = request.getParameter("targetPlaylistName");
                 targetName = targetName == null ? "" : targetName.trim();
-                if (targetName.isEmpty() || targetName.length() > 255 || SensitiveWordUtil.contains(targetName)) {
+                if (!validTargetName(targetName)) {
                     sendErrorResponse(response, 400, "目标歌单名称无效");
                     return;
                 }
@@ -122,6 +146,16 @@ public final class AppleMusicImportHandler extends ApiServlet {
         } finally {
             METADATA_SLOTS.release();
         }
+        startImport(request, response, userId, existing, targetName, tracks, false);
+    }
+
+    private static boolean validTargetName(String name) {
+        return name != null && !name.isBlank() && name.length() <= 255 && !SensitiveWordUtil.contains(name);
+    }
+
+    private void startImport(HttpServletRequest request, HttpServletResponse response, Integer userId,
+                             Integer existing, String targetName, List<ExternalImportService.Track> tracks,
+                             boolean localOnly) throws IOException {
         if (tracks.isEmpty()) {
             sendErrorResponse(response, 400, "Apple Music 歌单没有可导入的歌曲");
             return;
@@ -177,7 +211,9 @@ public final class AppleMusicImportHandler extends ApiServlet {
         var target = new ExternalImportService.ImportTarget(userId, playlistId, targetName, created,
                 PermissionHelper.canBypassPlayability(request));
         // 只传经过清理的曲目元数据，Apple 用户授权信息不会传递给插件。
-        Main.getExternalImportService().startAppleImport(tracks, target, new ExternalImportSseListener(async, writer));
+        var listener = new ExternalImportSseListener(async, writer);
+        if (localOnly) Main.getExternalImportService().startAppleLocalImport(tracks, target, listener);
+        else Main.getExternalImportService().startAppleImport(tracks, target, listener);
     }
 
     private void sendWebToken(HttpServletRequest request, HttpServletResponse response, AppleMusicCredentials credentials)

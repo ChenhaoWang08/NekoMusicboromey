@@ -7,11 +7,12 @@ permissions:
 jobs:
   baseline:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 3
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -19,6 +20,7 @@ jobs:
         run: |
           git rev-parse HEAD
           git diff --exit-code f564e97f7f1c34954e2968f6d6195bd8a57287d3 -- frontend/src backend
+          echo '0ba02f6668752c1c4a6f71debfa6df8390dd640b857b6fdb4dab9587958384a7  frontend/docs/prototypes/quiet-tide/qa/QuietTide_G01_R2.html' | sha256sum -c
       - run: npm install --no-package-lock --no-audit --no-fund
         working-directory: frontend
       - run: node --test frontend/tests/*.test.js
@@ -29,16 +31,12 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install playwright==1.57.0
       - run: python -m playwright install --with-deps chromium firefox webkit
-      - name: 浏览器能力检查（不连接生产）
-        run: |
-          python - <<'PY'
-          from playwright.sync_api import sync_playwright
-          with sync_playwright() as p:
-              for name in ['chromium','firefox','webkit']:
-                  b=getattr(p,name).launch()
-                  page=b.new_page()
-                  page.set_content('<main>Quiet Tide QA</main>')
-                  assert page.locator('main').inner_text()=='Quiet Tide QA'
-                  print(name,b.version)
-                  b.close()
-          PY
+      - name: G01 隔离浏览器与三组性能对照
+        run: python frontend/docs/prototypes/quiet-tide/qa/g01_ci.py
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: quiet-tide-g01-evidence
+          path: ${{ runner.temp }}/quiet-tide-g01-evidence
+          if-no-files-found: warn
+          retention-days: 3

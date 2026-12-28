@@ -42,6 +42,7 @@ public class ExternalImportService {
     public static final String SOURCE_KUGOU = "kugou";
     public static final String SOURCE_QISHUI = "qishui";
     public static final String SOURCE_LXMC = "lxmc";
+    public static final String SOURCE_APPLE = "apple";
 
     public static final String STATUS_IMPORTED = "imported";
     public static final String STATUS_EXISTED = "existed";
@@ -67,7 +68,10 @@ public class ExternalImportService {
     private final ExecutorService executor;
     private final ExecutorService trackExecutor;
 
-    public record Track(String sourceId, String title, String artist) {
+    public record Track(String sourceId, String title, String artist, String album, int durationMs) {
+        public Track(String sourceId, String title, String artist) {
+            this(sourceId, title, artist, "", 0);
+        }
     }
 
     public record TrackResult(int index, int total, String source, String sourceId, String title, String artist,
@@ -159,6 +163,12 @@ public class ExternalImportService {
     public void startLxmcImport(List<Track> tracks, ImportTarget target, Listener listener) {
         submit(target, () -> runMatchedImport(SOURCE_LXMC, "落雪歌单为空或不可访问", tracks, target, listener),
                 listener);
+    }
+
+    /** Apple Music 元数据已解析；复用原有匹配、插件补全、权限校验及有序追加流程。 */
+    public void startAppleImport(List<Track> tracks, ImportTarget target, Listener listener) {
+        submit(target, () -> runMatchedImport(SOURCE_APPLE, "Apple Music 歌单为空或不可访问",
+                tracks, target, listener), listener);
     }
 
     public void shutdown() {
@@ -258,7 +268,7 @@ public class ExternalImportService {
             }
 
             ExternalFetchResult fetched = ExternalFetchBridge.fetch(
-                    new ExternalFetchRequest(source, track.sourceId(), track.title(), track.artist(), "", 0),
+                    new ExternalFetchRequest(source, track.sourceId(), track.title(), track.artist(), track.album(), track.durationMs()),
                     progressListener(index, total, track.sourceId(), trackListener));
             if (fetched.success() && fetched.musicId() != null) {
                 return result(source, index, total, track,

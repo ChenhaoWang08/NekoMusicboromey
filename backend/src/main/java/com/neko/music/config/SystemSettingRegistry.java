@@ -69,6 +69,10 @@ public final class SystemSettingRegistry {
             text("oauth.scopes", Group.AUTH, "授权范围", "openid profile email roles",
                     "空格分隔；接入 NekoMusic 至少需要 openid profile email，建议保留 roles 以便后续权限映射"),
 
+            // ---------- Apple Music 外部歌单元数据 ---------- 
+            secret("apple_import.developer_token", Group.AUTH, "Apple Music 歌单导入开发者令牌",
+                    "Apple Music 官方开发者令牌，仅用于读取歌单元数据；留空时禁用 Apple Music 导入"),
+
             // ---------- 邮件 ----------
             text("smtp.host", Group.MAIL, "SMTP 主机", "", "例如 smtp.qq.com；留空则无法发送验证码邮件"),
             number("smtp.port", Group.MAIL, "SMTP 端口", "465", 1, 65535, "常见 465(SSL) / 587(TLS) / 25"),

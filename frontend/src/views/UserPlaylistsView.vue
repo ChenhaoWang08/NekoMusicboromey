@@ -8,6 +8,7 @@
         <p class="head__sub">{{ $t('playlists.sub') }}</p>
       </div>
       <div class="head__actions">
+        <NButton variant="secondary" icon="file-up" @click="showAppleImport = true">导入 Apple Music 歌单</NButton>
         <NButton variant="secondary" icon="file-up" @click="openImportDialog">
           {{ $t('playlists.importLxmc') }}
         </NButton>
@@ -53,6 +54,8 @@
       <p class="empty__text">{{ $t('playlists.emptyText') }}</p>
       <NButton variant="primary" icon="plus" @click="goToCreatePlaylist">{{ $t('playlists.create') }}</NButton>
     </NCard>
+
+    <AppleMusicImportDialog v-model="showAppleImport" :playlists="playlists.filter(p => isPlaylistOwner(p.userId))" :consume-sse="consumeSseStream" @complete="fetchPlaylists" />
 
     <!-- 编辑歌单 -->
     <NModal v-model="showEdit" :title="$t('playlists.editTitle')">
@@ -250,6 +253,7 @@ import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard, NInput, NModal, NSelect, NSpinner, NTag } from '@/ui'
 import UserPlaylistSkeleton from '@/components/UserPlaylistSkeleton.vue'
+import AppleMusicImportDialog from '@/components/AppleMusicImportDialog.vue'
 import { PageShell, AmbientBackdrop } from '@/layouts'
 import { t } from '@/i18n'
 import { musicCoverUrl } from '@/utils/coverImage'
@@ -272,6 +276,7 @@ const editForm = ref({
 })
 
 const showImport = ref(false)
+const showAppleImport = ref(false)
 const importFileInput = ref(null)
 const importFile = ref(null)
 const parsingFile = ref(false)

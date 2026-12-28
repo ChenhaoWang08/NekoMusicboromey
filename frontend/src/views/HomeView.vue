@@ -12,7 +12,8 @@
  * 设计：黑偏青 + 圆角矩形；不使用侧边高亮条与区块级动画渐变。
  * 全局契约：播放经 usePlaybackBridge.playTrack / playTracks 统一驱动 GlobalPlayer。
  */
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import NIcon from '@/icons/NIcon.vue'
 import QualityBadge from '@/components/QualityBadge.vue'
@@ -25,6 +26,10 @@ import NowPlayingTag from '@/components/NowPlayingTag.vue'
 import { coverSrcset, musicCoverUrl } from '@/utils/coverImage'
 import { getUser } from '@/utils/userStore.js'
 import { t } from '@/i18n'
+
+const route = useRoute()
+const isMusicSite = window.location.origin === 'https://music.nekocore.cn'
+const CatRipple = defineAsyncComponent(() => import('@/components/home/CatRipple.vue'))
 
 const toast = useToast()
 
@@ -266,6 +271,7 @@ onUnmounted(() => {
 
 <template>
   <AmbientBackdrop />
+  <CatRipple v-if="isMusicSite && route.name === 'home' && route.path === '/'" />
 
   <PageShell width="wide" class="home-page">
     <header class="home-head">

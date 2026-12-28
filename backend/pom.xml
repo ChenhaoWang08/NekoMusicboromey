@@ -255,7 +255,7 @@
         <dependency>
             <groupId>com.google.zxing</groupId>
             <artifactId>core</artifactId>
-            <version>3.5.4</version>
+            <version>3.6.0</version>
         </dependency>
 
         <!-- Android Key Attestation 扩展解析（ASN.1）。只用于注册时校验证书链。 -->

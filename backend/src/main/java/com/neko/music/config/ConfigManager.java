@@ -45,6 +45,7 @@ public class ConfigManager {
     private String oauthInternalBaseUrl = "http://127.0.0.1:65534";
     private String oauthClientId = "";
     private String oauthClientSecret = "";
+    private volatile String appleImportDeveloperToken = "";
     private String oauthRedirectUri = "https://music.nekocore.cn/sso/nekocore/callback";
     private String oauthScopes = "openid profile email roles";
     
@@ -291,6 +292,11 @@ public class ConfigManager {
                     }
                 }
                 
+                JsonNode appleImportNode = configNode.get("apple_import");
+                if (appleImportNode != null && appleImportNode.has("developer_token")) {
+                    appleImportDeveloperToken = appleImportNode.get("developer_token").asText("").trim();
+                }
+
                 JsonNode oauthNode = configNode.get("oauth");
                 if (oauthNode != null) {
                     if (oauthNode.has("enabled")) oauthEnabled = oauthNode.get("enabled").asBoolean();
@@ -857,6 +863,10 @@ public class ConfigManager {
 
     public String getOAuthClientId() {
         return oauthClientId == null ? "" : oauthClientId.trim();
+    }
+
+    public String getAppleImportDeveloperToken() {
+        return appleImportDeveloperToken;
     }
 
     public String getOAuthClientSecret() {

@@ -11,7 +11,9 @@
  *    只能视觉隐藏，不能 v-if 卸载。
  */
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
+import { shellFor, layoutMode, historySteps } from './router/workspace.js'
+import { NButton } from '@/ui'
 import SiteHeader from './layouts/SiteHeader.vue'
 import SiteFooter from './layouts/SiteFooter.vue'
 import SiteNav from './components/SiteNav.vue'
@@ -35,37 +37,28 @@ const showLocalLibrary = computed(() => !libraryAuthToken.value && ['favorites',
  */
 const { sendPlayerCommand } = usePlaybackBridge()
 
-/** 下载页独立布局：不显示顶栏、底栏与全局播放器 */
-const isDownloadPage = computed(() => route.name === 'download')
-/** 一起听分享链接页只负责拉起客户端，不展示网页播放器或房间操作。 */
-const isTogetherLaunchPage = computed(() => route.name === 'together-launch')
-
-/**
- * 全屏播放页（/detail/:id）自带整屏 UI 与播放控制，
- * 此时底部停靠播放条必须让位——两者层级相同，否则会把全屏页压在下面。
- */
-const isPlayerPage = computed(() => route.name === 'detail')
-const isLyricsToolPage = computed(() =>
-  route.name === 'lyrics-report' || route.name === 'tools-lyr'
-)
-
-/** 内容区全幅（去掉 main 内边距，由页面自行控制） */
-const isFlushMain = computed(() => !String(route.name || '').startsWith('admin'))
-
-/** 管理后台 */
-const isAdminPage = computed(() => String(route.name || '').startsWith('admin'))
-
-/** 普通内容页使用新版工作区导航，播放页与独立流程保持全屏布局。 */
-const showSiteNavigation = computed(() => {
-  const standaloneRoutes = [
-    'download',
-    'together-launch',
-    'detail',
-    'oauth-native-complete',
-    'forgot-password',
-  ]
-  return !isAdminPage.value && !standaloneRoutes.includes(route.name)
+const router = useRouter()
+const shell = computed(() => shellFor(route.name))
+const isAdminPage = computed(() => shell.value.admin)
+const showSiteNavigation = computed(() => shell.value.workspace)
+const workspace = ref(null)
+const nav = ref(null)
+const mode = ref(layoutMode(document.documentElement.clientWidth))
+const collapsed = ref(false)
+const menuOpen = ref(false)
+const expanded = computed(() => mode.value === 'wide' && !collapsed.value)
+const steps = ref(historySteps(router.options.history.state))
+const removeHistoryHook = router.afterEach(() => {
+  steps.value = historySteps(router.options.history.state)
+  menuOpen.value = false
 })
+function toggleNavigation() {
+  if (mode.value === 'wide') collapsed.value = !collapsed.value
+  else {
+    nav.value.open()
+    menuOpen.value = true
+  }
+}
 
 /**
  * 手机端「下载 APP」软引导横幅。
@@ -77,11 +70,11 @@ const showSiteNavigation = computed(() => {
  */
 const isMobileUA = isMobileDevice()
 const showAppBanner = computed(
-  () => isMobileUA && !isDownloadPage.value && !isTogetherLaunchPage.value && !isAdminPage.value
+  () => isMobileUA && showSiteNavigation.value
 )
 
 /** 深色 chrome：管理后台除外 */
-const isChromeDarkShell = computed(() => !String(route.name || '').startsWith('admin'))
+const isChromeDarkShell = computed(() => !isAdminPage.value)
 
 /**
  * 顶栏是否收起。
@@ -91,11 +84,12 @@ const isChromeDarkShell = computed(() => !String(route.name || '').startsWith('a
  * SiteHeader 挂着搜索防抖、通知流与顶栏高度观测（--app-header-h），卸载会连带把观测目标弄丢。
  */
 const isChromeHeaderHidden = computed(
-  () => isDownloadPage.value || isTogetherLaunchPage.value || isAdminPage.value
+  () => shell.value.hideHeader
 )
 
 /** 是否存在当前曲目（决定播放条显隐） */
 const hasTrack = ref(false)
+const playerVisible = computed(() => hasTrack.value && !shell.value.hidePlayer)
 
 /** 顶栏高度（用于「收起」时精确收拢布局，避免硬编码） */
 const headerRef = ref(null)
@@ -103,6 +97,7 @@ const headerHeight = ref(0)
 let headerResizeObserver = null
 
 function measureHeader() {
+  if (workspace.value) mode.value = layoutMode(workspace.value.clientWidth)
   const el = headerRef.value?.$el
   if (el) headerHeight.value = el.offsetHeight
 }
@@ -136,14 +131,15 @@ onMounted(() => {
   if (el && typeof ResizeObserver !== 'undefined') {
     headerResizeObserver = new ResizeObserver(measureHeader)
     headerResizeObserver.observe(el)
+    headerResizeObserver.observe(workspace.value, { box: 'border-box' })
   }
   window.addEventListener('resize', measureHeader)
 })
 
 watch(
   () => route.name,
-  (name) => {
-    if (name === 'lyrics-report' || name === 'tools-lyr') sendPlayerCommand('pause')
+  () => {
+    if (shell.value.lyrics) sendPlayerCommand('pause')
   },
   { immediate: true },
 )
@@ -152,6 +148,7 @@ onUnmounted(() => {
   window.removeEventListener('storage', refreshTrackPresence)
   window.removeEventListener('forcePlay', refreshTrackPresence)
   window.removeEventListener('playerStateChange', onPlayerState)
+  removeHistoryHook()
   headerResizeObserver?.disconnect()
   headerResizeObserver = null
   window.removeEventListener('resize', measureHeader)
@@ -161,9 +158,12 @@ onUnmounted(() => {
 <template>
   <div
     id="app"
+    ref="workspace"
+    :data-layout="showSiteNavigation ? mode : undefined"
+    :data-expanded="expanded || undefined"
     :class="{
       'app--home': isChromeDarkShell,
-      'app--player-visible': hasTrack,
+      'app--player-visible': playerVisible,
       'app--workspace': showSiteNavigation,
     }"
     :style="{ '--app-header-h': headerHeight ? headerHeight + 'px' : undefined }"
@@ -179,15 +179,33 @@ onUnmounted(() => {
       :class="{ 'app-chrome-header--hidden': isChromeHeaderHidden }"
       :inert="isChromeHeaderHidden || null"
       :aria-hidden="isChromeHeaderHidden || undefined"
-    />
+      :workspace="showSiteNavigation"
+      :compact="showSiteNavigation && mode === 'bottom'"
+    >
+      <template v-if="showSiteNavigation" #navigation>
+        <div class="nav-controls">
+          <NButton variant="ghost" :icon="mode === 'bottom' ? 'menu' : 'panel-left'"
+                   :aria-label="$t('workspace.navigation')" :aria-expanded="expanded || menuOpen"
+                   :aria-controls="mode === 'wide' ? 'workspace-nav' : 'workspace-menu'"
+                   @click="toggleNavigation" />
+          <template v-if="mode !== 'bottom'">
+            <NButton variant="ghost" icon="chevron-left" :aria-label="$t('workspace.back')"
+                     :disabled="!steps.back" @click="router.back()" />
+            <NButton variant="ghost" icon="chevron-right" :aria-label="$t('workspace.forward')"
+                     :disabled="!steps.forward" @click="router.forward()" />
+          </template>
+        </div>
+      </template>
+    </SiteHeader>
 
     <div class="app-header-space" aria-hidden="true"></div>
 
-    <SiteNav v-if="showSiteNavigation" />
+    <SiteNav v-if="showSiteNavigation" ref="nav" :mode="mode" :expanded="expanded"
+             :signed-in="!!libraryAuthToken" @closed="menuOpen = false" />
 
     <MobileAppBanner v-if="showAppBanner" />
 
-    <main :class="{ 'main--flush': isFlushMain }">
+    <main :class="{ 'main--flush': !isAdminPage }">
       <LocalLibraryView v-if="showLocalLibrary" :key="localLibraryIdentityVersion" />
       <RouterView v-else :key="localLibraryIdentityVersion" />
     </main>
@@ -195,15 +213,16 @@ onUnmounted(() => {
     <div
       class="app-footer"
       :class="{
-        'app-footer--raised': hasTrack && !isDownloadPage && !isLyricsToolPage,
+        'app-footer--raised': playerVisible,
       }"
     >
-      <SiteFooter v-if="!isDownloadPage && !isTogetherLaunchPage && !isAdminPage" />
+      <SiteFooter v-if="!isChromeHeaderHidden" />
     </div>
 
     <div
       class="app-player"
-      :class="{ 'app-player--hidden': !hasTrack || isDownloadPage || isTogetherLaunchPage || isPlayerPage || isLyricsToolPage }"
+      :inert="!playerVisible || null"
+      :class="{ 'app-player--hidden': !playerVisible }"
     >
       <!-- 不能 v-if 卸载：<audio> 是唯一播放源，卸载即打断播放（含下载页） -->
       <GlobalPlayer :key="localLibraryIdentityVersion" :chrome-dark="isChromeDarkShell" />
@@ -237,23 +256,43 @@ main.main--flush {
   padding: 0;
 }
 
-@media (max-width: 900px) {
-  .app--workspace main {
-    padding-bottom: 92px;
-  }
-
-  .app--workspace .app-footer {
-    padding-bottom: 86px;
-  }
-
-  .app--workspace.app--player-visible :deep(.site-mobile-nav) {
-    bottom: calc(var(--n-player-height) + 16px + var(--n-safe-bottom));
-  }
-
-  .app--workspace.app--player-visible main {
-    padding-bottom: calc(var(--n-player-height) + 104px + var(--n-safe-bottom));
-  }
+/* 文档滚动保留现有 sticky 和歌词定位。壳统一计算播放条、导航及安全区。 */
+.app--workspace {
+  --nav-width: calc(4.5rem + var(--n-safe-left));
+  --bottom-nav: 0px;
+  --n-player-height: 5.25rem;
+  --dock-height: var(--n-safe-bottom);
+  padding-inline: var(--nav-width) var(--n-safe-right);
 }
+.app--workspace[data-expanded] { --nav-width: calc(14rem + var(--n-safe-left)); }
+.app--workspace[data-layout="bottom"] {
+  --nav-width: var(--n-safe-left);
+  --bottom-nav: calc(3.5rem + var(--n-safe-bottom));
+  --dock-height: var(--bottom-nav);
+  --n-player-height: 4rem;
+  --n-header-height: 3.5rem;
+  --n-content-gutter: 1rem;
+}
+.app--workspace.app--player-visible {
+  --dock-height: calc(var(--n-player-height) + max(var(--bottom-nav), var(--n-safe-bottom)));
+}
+.app--workspace main {
+  min-width: 0;
+  width: min(100%, 100rem);
+  margin-inline: auto;
+}
+.app--workspace .app-footer { padding-bottom: var(--dock-height); }
+.app--workspace .app-player :deep(.global-player) {
+  bottom: var(--bottom-nav);
+  height: calc(var(--n-player-height) + var(--n-safe-bottom));
+}
+.app--workspace[data-layout="bottom"] .app-player :deep(.global-player) {
+  padding-bottom: 0;
+  height: var(--n-player-height);
+}
+.app--workspace :deep(.pwa-up) { bottom: calc(var(--dock-height) + var(--n-space-3)); }
+.nav-controls { display: flex; }
+.nav-controls button { min-width: 44px; min-height: 44px; }
 
 /* 固定在视口顶部，滚动和回弹时不跟随正文移动。 */
 #app > .app-chrome-header {

@@ -25,6 +25,21 @@ export default {
     play: '재생',
   },
 
+  workspace: {
+    navigation: '음악 메뉴',
+    discover: '발견',
+    ranking: '차트',
+    latest: '최신',
+    playlists: '재생목록',
+    favorites: '즐겨찾기',
+    local: '로컬 음악 보관함',
+    import: 'LXMC 가져오기',
+    lyrics: '가사 도구',
+    upload: '음악 업로드',
+    back: '뒤로',
+    forward: '앞으로',
+  },
+
   nav: {
     searchPlaceholder: '곡명, 아티스트, 가사 또는 곡 ID로 검색',
     searchArtist: '아티스트: {artist}',

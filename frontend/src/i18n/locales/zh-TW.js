@@ -25,6 +25,21 @@ export default {
     play: '播放',
   },
 
+  workspace: {
+    navigation: '音樂導覽',
+    discover: '探索',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌單',
+    favorites: '收藏',
+    local: '本機音樂庫',
+    import: '匯入 LXMC',
+    lyrics: '歌詞工具',
+    upload: '上傳音樂',
+    back: '上一頁',
+    forward: '下一頁',
+  },
+
   nav: {
     searchPlaceholder: '搜尋歌名、歌手、歌詞或歌曲 ID',
     searchArtist: '藝人：{artist}',

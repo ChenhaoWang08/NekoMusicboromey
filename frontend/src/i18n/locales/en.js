@@ -26,6 +26,21 @@ export default {
     play: 'Play',
   },
 
+  workspace: {
+    navigation: 'Music navigation',
+    discover: 'Discover',
+    ranking: 'Charts',
+    latest: 'Latest',
+    playlists: 'Playlists',
+    favorites: 'Favorites',
+    local: 'Local library',
+    import: 'Import LXMC',
+    lyrics: 'Lyrics tool',
+    upload: 'Upload music',
+    back: 'Back',
+    forward: 'Forward',
+  },
+
   nav: {
     searchPlaceholder: 'Search by title, artist, lyrics or song ID',
     searchArtist: 'Artist: {artist}',

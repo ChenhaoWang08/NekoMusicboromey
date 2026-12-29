@@ -35,6 +35,7 @@ import {
   syncNotificationStream,
 } from '@/api/notifications.js'
 
+defineProps({ workspace: Boolean, compact: Boolean })
 const router = useRouter()
 const showLocalLogout = ref(false)
 const logoutLabel = (zh, en) => String(locale.value).toLowerCase().startsWith('en') ? en : zh
@@ -225,13 +226,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header" :class="{ workspace, compact }">
     <div class="site-header__inner">
       <!-- Logo -->
-      <a class="site-header__logo" href="/" @click.prevent="goHome">
+      <a class="site-header__logo" :aria-label="$t('common.appName')" href="/" @click.prevent="goHome">
         <img src="/logo.svg" alt="" width="34" height="37" />
         <span>{{ $t('common.appName') }}</span>
       </a>
+
+      <slot name="navigation" />
 
       <!-- 搜索 -->
       <div ref="searchRoot" class="site-header__search">
@@ -330,7 +333,7 @@ onUnmounted(() => {
 
           <NButton size="sm" variant="ghost" icon="list-music" to="/playlists" :title="$t('nav.myPlaylists')" />
           <NButton size="sm" variant="ghost" icon="heart" to="/favorites" :title="$t('nav.myFavorites')" />
-          <NButton size="sm" variant="danger" icon="logout" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
+          <NButton size="sm" variant="danger" icon="logout" :aria-label="$t('nav.logout')" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
         </template>
 
         <span v-else-if="isLoggedIn" class="site-header__user-skeleton" aria-hidden="true">
@@ -345,7 +348,7 @@ onUnmounted(() => {
           <NSkeleton width="76" height="34" radius="8" />
         </span>
 
-        <NButton v-else variant="primary" icon="login" @click="goToLogin">{{ $t('nav.login') }}</NButton>
+        <NButton v-else variant="primary" icon="login" :aria-label="$t('nav.login')" @click="goToLogin">{{ $t('nav.login') }}</NButton>
       </div>
     </div>
     <NModal v-model="showLocalLogout" :title="logoutLabel('退出账号', 'Sign out')" size="sm">
@@ -705,4 +708,47 @@ onUnmounted(() => {
     display: none;
   }
 }
+
+/* 只调整工作区顶栏；独立流程沿用原布局。 */
+.workspace .site-header__inner {
+  width: min(100rem, 100% - 2 * var(--n-content-gutter) - var(--n-safe-left) - var(--n-safe-right));
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: none;
+  gap: .75rem;
+  padding: 0;
+  min-height: calc(var(--n-header-height) - 1px);
+}
+.workspace .site-header__logo,
+.workspace .site-header__auth,
+.workspace .site-header__search { grid-area: auto; }
+.workspace .site-header__logo { min-width: 44px; min-height: 44px; }
+.workspace .site-header__auth :deep(.n-btn),
+.workspace .site-header__auth :deep(.locale-switcher__trigger),
+.workspace .site-header__auth > a {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+}
+.workspace .site-header__auth :deep(.n-btn--ghost) { display: none; }
+@media (max-width: 1200px) {
+  .workspace .site-header__logo span,
+  .workspace .site-header__nickname,
+  .workspace .site-header__auth .site-header__download,
+  .workspace .site-header__vip { display: none; }
+  .workspace .site-header__inner { gap: .25rem; }
+  .workspace .site-header__user-skeleton { max-width: 44px; overflow: hidden; }
+}
+.workspace.compact .site-header__inner {
+  grid-template-columns: 44px 44px minmax(0, 1fr) auto;
+  gap: 0;
+}
+.workspace .site-header__search :deep(input) { font-size: 1rem; }
+.workspace.compact .site-header__auth { gap: 0; }
+.workspace.compact .site-header__auth .site-header__notice,
+.workspace.compact .site-header__auth .site-header__user,
+.workspace.compact .site-header__auth .site-header__user-skeleton,
+.workspace.compact .site-header__auth :deep(.n-btn__label) { display: none; }
+.workspace.compact .site-header__auth :deep(.n-btn) { width: 44px; padding-inline: 0; }
+.workspace.compact .site-header__search { position: static; }
+.workspace.compact .search-panel { inset-inline: 1rem; width: auto; }
 </style>

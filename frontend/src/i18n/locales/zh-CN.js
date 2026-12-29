@@ -27,6 +27,21 @@ export default {
     unknown: '未知',
   },
 
+  workspace: {
+    navigation: '音乐导航',
+    discover: '发现',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌单',
+    favorites: '收藏',
+    local: '本机音乐库',
+    import: '导入 LXMC',
+    lyrics: '歌词工具',
+    upload: '上传音乐',
+    back: '后退',
+    forward: '前进',
+  },
+
   nav: {
     searchPlaceholder: '搜索歌名、歌手、歌词或歌曲 ID',
     searchArtist: '艺人：{artist}',

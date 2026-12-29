@@ -25,6 +25,21 @@ export default {
     play: '再生',
   },
 
+  workspace: {
+    navigation: '音楽メニュー',
+    discover: '見つける',
+    ranking: 'ランキング',
+    latest: '新着',
+    playlists: 'リスト',
+    favorites: 'お気に入り',
+    local: 'ローカルライブラリ',
+    import: 'LXMC を読み込む',
+    lyrics: '歌詞ツール',
+    upload: '音楽をアップロード',
+    back: '戻る',
+    forward: '進む',
+  },
+
   nav: {
     searchPlaceholder: '曲名・アーティスト・歌詞・曲 ID で検索',
     searchArtist: 'アーティスト：{artist}',

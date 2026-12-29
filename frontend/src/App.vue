@@ -96,8 +96,21 @@ const headerRef = ref(null)
 const headerHeight = ref(0)
 let headerResizeObserver = null
 
+// 弹层锁定滚动后 WebKit 会临时释放滚动条宽度，不用这段临时宽度切换布局。
+let measureFrame = 0
+function scheduleMeasure() {
+  if (measureFrame) return
+  measureFrame = requestAnimationFrame(() => {
+    measureFrame = 0
+    measureHeader()
+  })
+}
+function onMenuClosed() {
+  menuOpen.value = false
+  scheduleMeasure()
+}
 function measureHeader() {
-  if (workspace.value) mode.value = layoutMode(workspace.value.clientWidth)
+  if (workspace.value && !menuOpen.value) mode.value = layoutMode(workspace.value.clientWidth)
   const el = headerRef.value?.$el
   if (el) headerHeight.value = el.offsetHeight
 }
@@ -129,11 +142,11 @@ onMounted(() => {
   measureHeader()
   const el = headerRef.value?.$el
   if (el && typeof ResizeObserver !== 'undefined') {
-    headerResizeObserver = new ResizeObserver(measureHeader)
+    headerResizeObserver = new ResizeObserver(scheduleMeasure)
     headerResizeObserver.observe(el)
     headerResizeObserver.observe(workspace.value, { box: 'border-box' })
   }
-  window.addEventListener('resize', measureHeader)
+  window.addEventListener('resize', scheduleMeasure)
 })
 
 watch(
@@ -149,9 +162,10 @@ onUnmounted(() => {
   window.removeEventListener('forcePlay', refreshTrackPresence)
   window.removeEventListener('playerStateChange', onPlayerState)
   removeHistoryHook()
+  cancelAnimationFrame(measureFrame)
   headerResizeObserver?.disconnect()
   headerResizeObserver = null
-  window.removeEventListener('resize', measureHeader)
+  window.removeEventListener('resize', scheduleMeasure)
 })
 </script>
 
@@ -201,7 +215,7 @@ onUnmounted(() => {
     <div class="app-header-space" aria-hidden="true"></div>
 
     <SiteNav v-if="showSiteNavigation" ref="nav" :mode="mode" :expanded="expanded"
-             :signed-in="!!libraryAuthToken" @closed="menuOpen = false" />
+             :signed-in="!!libraryAuthToken" @closed="onMenuClosed" />
 
     <MobileAppBanner v-if="showAppBanner" />
 

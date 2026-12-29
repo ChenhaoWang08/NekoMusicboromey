@@ -20,7 +20,8 @@ with sync_playwright() as p:
         page = browser.new_page(service_workers='block')
         page.set_default_timeout(6000)
         page.route('**/*', respond)
-        page.on('pageerror', lambda e: print('pageerror', e))
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(origin + '/')
         nav = page.locator('#workspace-nav')
         nav.wait_for()
@@ -47,6 +48,7 @@ with sync_playwright() as p:
                 page.locator('[aria-controls=workspace-menu]').click()
                 page.locator('#workspace-menu[open]').wait_for()
                 page.locator('#workspace-menu a[href="/local-library"]').focus()
+                page.wait_for_function("document.activeElement.getAttribute('href') === '/local-library'")
                 assert page.locator('#workspace-menu[open]').count() == 1
                 page.keyboard.press('Escape')
                 page.locator('#workspace-menu').wait_for(state='hidden')
@@ -64,4 +66,5 @@ with sync_playwright() as p:
         page.goto(origin + '/download')
         page.locator('.app-chrome-header--hidden').wait_for(state='attached')
         assert not nav.count()
+        assert not errors, errors
         browser.close()

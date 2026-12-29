@@ -4,6 +4,21 @@
  * キーはバックエンドの名前空間に合わせています。未訳は zh-CN →（ja の場合は）en の順に回落します。
  */
 export default {
+  libraryUi: {
+    cloud: 'クラウド',
+    device: '端末のコピー',
+    checking: '本人確認中',
+    blocked: '本人確認ができないため個人データを非表示にしています',
+    grid: 'グリッド',
+    list: 'リスト',
+    filter: '読み込み済みのプレイリストを絞り込む',
+    sort: '名前順',
+    noMatch: '該当するプレイリストはありません',
+    expand: '説明を開く',
+    failed: 'お気に入りを読み込めません',
+    scope: '読み込み済みのプレイリストのみ表示',
+    importHere: 'このプレイリストに追加',
+  },
   common: {
     loadingApp: 'アプリを読み込んでいます…',
     needLogin: '先にログインしてください',
@@ -23,6 +38,21 @@ export default {
     user: 'ユーザー',
     networkError: 'ネットワークエラーです。サーバーへの接続を確認してください。',
     play: '再生',
+  },
+
+  workspace: {
+    navigation: '音楽メニュー',
+    discover: '見つける',
+    ranking: 'ランキング',
+    latest: '新着',
+    playlists: 'リスト',
+    favorites: 'お気に入り',
+    local: 'ローカルライブラリ',
+    import: 'LXMC を読み込む',
+    lyrics: '歌詞ツール',
+    upload: '音楽をアップロード',
+    back: '戻る',
+    forward: '進む',
   },
 
   nav: {
@@ -121,6 +151,14 @@ export default {
   },
 
   home: {
+    discover: '音楽を見つける',
+    quietTitle: '静けさに耳を澄ませて。',
+    picked: '今の気分に',
+    featured: 'おすすめプレイリスト',
+    popular: '人気の曲',
+    newSongs: '新着の曲',
+    prevGroup: '前のグループ',
+    nextGroup: '次のグループ',
     title: 'ホーム',
     greetingNight: '夜更かしですね',
     greetingMorning: 'おはようございます',

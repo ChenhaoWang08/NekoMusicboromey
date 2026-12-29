@@ -4,6 +4,21 @@
  * 鍵名沿用後端命名空間；缺哪條會先回落到 zh-TW、再回落到 zh-CN，因此可以只補有把握的部分。
  */
 export default {
+  libraryUi: {
+    cloud: '雲端',
+    device: '本機副本',
+    checking: '正在確認身份',
+    blocked: '暫時無法確認身份，個人資料已隱藏',
+    grid: '網格',
+    list: '列表',
+    filter: '篩選已載入的歌單',
+    sort: '按名稱排序',
+    noMatch: '沒有相符的歌單',
+    expand: '展開描述',
+    failed: '收藏載入失敗',
+    scope: '只顯示已載入的歌單',
+    importHere: '匯入此歌單',
+  },
   common: {
     loadingApp: '正在載入應用程式…',
     needLogin: '請先登入',
@@ -23,6 +38,21 @@ export default {
     user: '用戶',
     networkError: '網絡錯誤，請檢查伺服器連線',
     play: '播放',
+  },
+
+  workspace: {
+    navigation: '音樂導覽',
+    discover: '發現',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌單',
+    favorites: '收藏',
+    local: '本機音樂庫',
+    import: '匯入 LXMC',
+    lyrics: '歌詞工具',
+    upload: '上載音樂',
+    back: '上一頁',
+    forward: '下一頁',
   },
 
   nav: {
@@ -121,6 +151,14 @@ export default {
   },
 
   home: {
+    discover: '發現音樂',
+    quietTitle: '靜下來，聽見自己。',
+    picked: '為此刻精選',
+    featured: '精選歌單',
+    popular: '熱門曲目',
+    newSongs: '最新音樂',
+    prevGroup: '上一組',
+    nextGroup: '下一組',
     title: '首頁',
     greetingNight: '夜深了',
     greetingMorning: '早安',

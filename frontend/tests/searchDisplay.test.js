@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { highlights, versions, searchDelay } from '../src/utils/searchDisplay.js'
+import { highlights, versions, searchDelay, nextSuggestion } from '../src/utils/searchDisplay.js'
 
 test('原样拼回字符，缩写和连续匹配互不混淆', () => {
   for (const [text, key, expected] of [
@@ -22,10 +22,15 @@ test('不同专辑分开，同组优先展示可播版本并保留原始编号',
   assert.deepEqual(groups[0].rows.map(x => x.id), [1, 2])
 })
 
-test('单字及双字等待较长，完整词更快', () => {
-  assert.equal(searchDelay(' 周 '), 280)
-  assert.equal(searchDelay('晴天'), 280)
-  assert.equal(searchDelay('RYD'), 160)
+test('方向键跳过不可播歌曲、首尾循环、全部不可播时无选中项', () => {
+  const rows = [{ playable: false }, { id: 2 }, { playable: false }, { id: 4 }]
+  assert.equal(nextSuggestion(rows, -1, 1), 1)
+  assert.equal(nextSuggestion(rows, -1, -1), 3)
+  assert.equal(nextSuggestion(rows, 1, 1), 3)
+  assert.equal(nextSuggestion(rows, 3, 1), 1)
+  assert.equal(nextSuggestion(rows, 1, -1), 3)
+  assert.equal(nextSuggestion(rows.slice(0, 1), -1, 1), -1)
+  assert.equal(nextSuggestion([], -1, -1), -1)
 })
 
 test('六种语言均有艺人、分类及匹配说明', async () => {
@@ -37,4 +42,10 @@ test('六种语言均有艺人、分类及匹配说明', async () => {
       assert.ok(lang.search.reason[key], locale + ' ' + key)
     }
   }
+})
+
+test('单字及双字等待较长，完整词更快', () => {
+  assert.equal(searchDelay(' 周 '), 280)
+  assert.equal(searchDelay('晴天'), 280)
+  assert.equal(searchDelay('RYD'), 160)
 })

@@ -5,7 +5,7 @@
  * 重绘），何况我们还有一条自己的 rAF 在读频谱。以下任一成立即判定为
  * 轻量模式，调用方应换用静态降级：
  *   · 窄屏（手机 / 小窗）
- *   · 系统「减弱动效」
+ *   · 系统「减弱动效」或强制颜色模式
  *   · 触摸设备且内存 / 核心数偏少
  *   · 当前环境根本起不来 AMLL 的 WebGL 背景
  *
@@ -18,7 +18,7 @@ import { ref } from 'vue'
 import { MeshGradientRenderer } from '@applemusic-like-lyrics/core'
 
 /** 命中任一即视为窄屏 / 需降级 */
-const SIZE_QUERIES = ['(max-width: 900px)', '(prefers-reduced-motion: reduce)']
+const SIZE_QUERIES = ['(max-width: 900px)', '(prefers-reduced-motion: reduce)', '(forced-colors: active)']
 
 /** 触摸设备才看的硬件规格（桌面 4 核很常见，不该因此降级） */
 const TOUCH_QUERY = '(hover: none) and (pointer: coarse)'

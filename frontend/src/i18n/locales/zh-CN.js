@@ -5,6 +5,21 @@
  * 其它语言缺哪条就回落到这里，因此新增文案只改这一个文件不会让别的语言报错。
  */
 export default {
+  libraryUi: {
+    cloud: '云端',
+    device: '本机副本',
+    checking: '正在确认身份',
+    blocked: '暂时无法确认身份，个人数据已隐藏',
+    grid: '网格',
+    list: '列表',
+    filter: '筛选已加载的歌单',
+    sort: '按名称排序',
+    noMatch: '没有匹配的歌单',
+    expand: '展开描述',
+    failed: '收藏加载失败',
+    scope: '仅显示已加载的歌单',
+    importHere: '导入到此歌单',
+  },
   common: {
     loadingApp: '正在加载应用…',
     needLogin: '请先登录',
@@ -25,6 +40,21 @@ export default {
     networkError: '网络错误，请检查服务器连接',
     play: '播放',
     unknown: '未知',
+  },
+
+  workspace: {
+    navigation: '音乐导航',
+    discover: '发现',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌单',
+    favorites: '收藏',
+    local: '本机音乐库',
+    import: '导入 LXMC',
+    lyrics: '歌词工具',
+    upload: '上传音乐',
+    back: '后退',
+    forward: '前进',
   },
 
   nav: {
@@ -141,6 +171,14 @@ export default {
   },
 
   home: {
+    discover: '发现音乐',
+    quietTitle: '静下来，听见自己。',
+    picked: '为此刻精选',
+    featured: '精选歌单',
+    popular: '热门曲目',
+    newSongs: '最新音乐',
+    prevGroup: '上一组',
+    nextGroup: '下一组',
     title: '首页',
     greetingNight: '夜深了',
     greetingMorning: '早上好',

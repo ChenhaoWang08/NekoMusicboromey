@@ -4,6 +4,21 @@
  * 키는 백엔드 네임스페이스를 그대로 따릅니다. 번역이 없는 항목은 zh-CN → en 순으로 내려갑니다.
  */
 export default {
+  libraryUi: {
+    cloud: '클라우드',
+    device: '기기 사본',
+    checking: '계정 확인 중',
+    blocked: '계정을 확인할 수 없어 개인 데이터를 숨겼습니다',
+    grid: '그리드',
+    list: '목록',
+    filter: '불러온 재생목록 필터',
+    sort: '이름순',
+    noMatch: '일치하는 재생목록 없음',
+    expand: '설명 펼치기',
+    failed: '즐겨찾기를 불러올 수 없습니다',
+    scope: '불러온 재생목록만 표시',
+    importHere: '이 재생목록으로 가져오기',
+  },
   common: {
     loadingApp: '앱을 불러오는 중…',
     needLogin: '먼저 로그인해 주세요',
@@ -23,6 +38,21 @@ export default {
     user: '사용자',
     networkError: '네트워크 오류입니다. 서버 연결을 확인해 주세요.',
     play: '재생',
+  },
+
+  workspace: {
+    navigation: '음악 메뉴',
+    discover: '발견',
+    ranking: '차트',
+    latest: '최신',
+    playlists: '재생목록',
+    favorites: '즐겨찾기',
+    local: '로컬 음악 보관함',
+    import: 'LXMC 가져오기',
+    lyrics: '가사 도구',
+    upload: '음악 업로드',
+    back: '뒤로',
+    forward: '앞으로',
   },
 
   nav: {
@@ -121,6 +151,14 @@ export default {
   },
 
   home: {
+    discover: '음악 둘러보기',
+    quietTitle: '고요 속에 귀를 기울여요.',
+    picked: '지금 이 순간을 위한 선곡',
+    featured: '추천 플레이리스트',
+    popular: '인기 곡',
+    newSongs: '최신 음악',
+    prevGroup: '이전 그룹',
+    nextGroup: '다음 그룹',
     title: '홈',
     greetingNight: '늦은 밤이네요',
     greetingMorning: '좋은 아침입니다',

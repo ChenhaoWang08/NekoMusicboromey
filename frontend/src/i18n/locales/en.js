@@ -5,6 +5,21 @@
  * strings in the source language first and translate later.
  */
 export default {
+  libraryUi: {
+    cloud: 'Cloud',
+    device: 'Device copy',
+    checking: 'Checking your identity',
+    blocked: 'Unable to verify your identity. Personal data is hidden.',
+    grid: 'Grid',
+    list: 'List',
+    filter: 'Filter loaded playlists',
+    sort: 'Sort by name',
+    noMatch: 'No matching playlists',
+    expand: 'Show description',
+    failed: 'Could not load favorites',
+    scope: 'Only loaded playlists are shown',
+    importHere: 'Import into this playlist',
+  },
   common: {
     loadingApp: 'Loading the app…',
     needLogin: 'Please sign in first',
@@ -24,6 +39,21 @@ export default {
     user: 'User',
     networkError: 'Network error. Please check your connection to the server.',
     play: 'Play',
+  },
+
+  workspace: {
+    navigation: 'Music navigation',
+    discover: 'Discover',
+    ranking: 'Charts',
+    latest: 'Latest',
+    playlists: 'Playlists',
+    favorites: 'Favorites',
+    local: 'Local library',
+    import: 'Import LXMC',
+    lyrics: 'Lyrics tool',
+    upload: 'Upload music',
+    back: 'Back',
+    forward: 'Forward',
   },
 
   nav: {
@@ -123,6 +153,14 @@ export default {
   },
 
   home: {
+    discover: 'Discover music',
+    quietTitle: 'Find your quiet.',
+    picked: 'Picked for this moment',
+    featured: 'Featured playlists',
+    popular: 'Popular tracks',
+    newSongs: 'New music',
+    prevGroup: 'Previous group',
+    nextGroup: 'Next group',
     title: 'Home',
     greetingNight: 'Up late',
     greetingMorning: 'Good morning',

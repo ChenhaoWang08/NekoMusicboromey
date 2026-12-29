@@ -2,7 +2,7 @@
 /**
  * UserPlaylistSkeleton —— 「我的歌单」卡片骨架屏
  * ------------------------------------------------------------
- * 对齐真实歌单卡：16:10 封面、标题、带图标的歌曲数、两行简介、
+ * 对齐真实歌单卡：方形封面、标题、带图标的歌曲数、两行简介、
  * 底部编辑 / 删除操作条（仅自己的歌单会显示，这里统一占位）。
  */
 import NSkeleton from '@/ui/NSkeleton.vue'
@@ -33,8 +33,8 @@ defineProps({
         <NSkeleton :width="i % 3 ? '64%' : '48%'" height="21" />
       </div>
       <div class="user-pl-skeleton__actions">
-        <NSkeleton width="76" height="30" radius="10" />
-        <NSkeleton width="76" height="30" radius="10" />
+        <NSkeleton width="44" height="44" radius="10" />
+        <NSkeleton width="44" height="44" radius="10" />
       </div>
     </div>
     <span class="n-visually-hidden">{{ $t('common.loading') }}</span>
@@ -44,8 +44,8 @@ defineProps({
 <style scoped>
 .user-pl-skeleton {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--n-space-5);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: var(--n-space-4);
 }
 
 .user-pl-skeleton__card {
@@ -58,7 +58,7 @@ defineProps({
 }
 
 .user-pl-skeleton__cover {
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 1;
   overflow: hidden;
   border-bottom: 1px solid var(--n-line-subtle);
   background: var(--n-surface-soft);
@@ -81,7 +81,11 @@ defineProps({
 .user-pl-skeleton__actions {
   display: flex;
   gap: var(--n-space-2);
-  padding: var(--n-space-3) var(--n-space-4);
+  padding-block: var(--n-space-1);
   border-top: 1px solid var(--n-line-subtle);
+}
+@media (min-width: 320px) and (max-width: 560px) {
+  .user-pl-skeleton { grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--n-space-2); }
+  .user-pl-skeleton__body { padding: var(--n-space-1); }
 }
 </style>

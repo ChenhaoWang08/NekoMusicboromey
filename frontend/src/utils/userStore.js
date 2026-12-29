@@ -32,6 +32,12 @@ export function getUser() {
   return user.value
 }
 
+// 登录令牌变化后，旧内存资料不能作为新账号的所有权凭据。
+export function verifiedUser() {
+  const current = user.value
+  return current && loadedToken && loadedToken === getToken() ? current : null
+}
+
 /** 响应式读取：`const user = useUser()` */
 export function useUser() {
   return user

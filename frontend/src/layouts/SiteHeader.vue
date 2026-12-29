@@ -2,7 +2,7 @@
 /**
  * SiteHeader —— 全站顶栏（由旧 SearchHeader 改造）
  * ------------------------------------------------------------
- * 组成：Logo + 搜索（防抖下拉）+ 用户区。
+ * 组成：Logo + 搜索（联想下拉）+ 用户区。
  * 设计：黑偏青 + 圆角矩形；不使用高亮条。
  * 行为契约（保持与旧实现一致，勿随意改动）：
  *  - localStorage：userToken（用户资料只在内存中，不落盘）
@@ -12,6 +12,7 @@
  */
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { openAuthDialog } from '@/composables/useAuthDialog'
+import { nextSuggestion } from '@/utils/searchDisplay.js'
 import { useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import SearchText from '@/components/SearchText.vue'
@@ -19,7 +20,7 @@ import { useSearchSuggestions } from '@/composables/useSearchSuggestions.js'
 import NIcon from '@/icons/NIcon.vue'
 import { NInput, NButton, NSkeleton, NModal } from '@/ui'
 import { locale } from '@/i18n'
-import { beginLocalLibraryLogout, finishLocalLibraryLogout, refreshLocalLibraryIdentity, localLibraryState } from '@/localLibrary/runtime.js'
+import { beginLocalLibraryLogout, finishLocalLibraryLogout, refreshLocalLibraryIdentity, localLibraryIdentityVersion, localLibraryState } from '@/localLibrary/runtime.js'
 import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
 import { playTrack, playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
 import { logoutUserGlobally } from '@/api/session.js'
@@ -35,6 +36,7 @@ import {
   syncNotificationStream,
 } from '@/api/notifications.js'
 
+defineProps({ workspace: Boolean, compact: Boolean })
 const router = useRouter()
 const showLocalLogout = ref(false)
 const logoutLabel = (zh, en) => String(locale.value).toLowerCase().startsWith('en') ? en : zh
@@ -44,6 +46,29 @@ const searchRoot = ref(null)
 const searchPanel = ref(null)
 const { suggestionState, suggestions, displayedQuery, beginRefresh, cancelSuggestions, onSearchInput } =
   useSearchSuggestions(() => localStorage.getItem('userToken'))
+
+watch(localLibraryIdentityVersion, () => {
+  cancelSuggestions()
+  searchQuery.value = ''
+}, { flush: 'sync' })
+
+const activeIndex = ref(-1)
+watch([suggestionState, suggestions], () => { activeIndex.value = -1 }, { flush: 'sync' })
+watch(() => router.currentRoute.value.fullPath, () => {
+  cancelSuggestions()
+  const route = router.currentRoute.value
+  if (route.name === 'search') {
+    const q = route.query.q
+    searchQuery.value = (Array.isArray(q) ? q[0] : q) || ''
+  }
+}, { immediate: true })
+
+function moveSuggestion(event, step) {
+  if (event.isComposing || event.keyCode === 229 || suggestionState.value !== 'done') return
+  event.preventDefault()
+  activeIndex.value = nextSuggestion(suggestions.value, activeIndex.value, step)
+  searchPanel.value?.querySelectorAll('.search-panel__item')[activeIndex.value]?.scrollIntoView({ block: 'nearest' })
+}
 
 watch(suggestions, () => {
   if (searchPanel.value) searchPanel.value.scrollTop = 0
@@ -74,6 +99,7 @@ function initializeUserState() {
 
 function handleStorageChange(event) {
   if (event.key === 'userToken') {
+    cancelSuggestions()
     // 登录 / 登出 / 换账号：资料只在内存里，Token 变了就重新拉一次
     initializeUserState()
     loadUserInfo()
@@ -140,7 +166,13 @@ function handleImageError(event) {
 function performSearch(event) {
   // 选字时松开 Enter 可能已结束合成，在按下时识别输入法（部分浏览器只标记 229）。
   if (event.isComposing || event.keyCode === 229 || event.repeat || !searchQuery.value.trim()) return
-  const query = searchQuery.value
+  if (activeIndex.value >= 0) return selectResult(suggestions.value[activeIndex.value])
+  showAllResults()
+}
+
+function showAllResults() {
+  const query = searchQuery.value.trim()
+  if (!query) return
   cancelSuggestions()
   // 查询串形式：查询词里的 / 编码成 %2F 在 path 里会被 Jetty 拒绝
   router.push({ name: 'search', query: { q: query } })
@@ -199,6 +231,7 @@ onMounted(async () => {
   window.addEventListener('storage', handleStorageChange)
   window.addEventListener(USER_VIP_SYNC_EVENT, initializeUserState)
   document.addEventListener('click', handleClickOutside)
+  document.addEventListener('focusin', handleClickOutside)
   // 刷新页面时 Token 仍在 localStorage，但用户资料只存在内存；必须先补拉，
   // 否则顶栏会短暂或长期显示为“已登录但没有头像、昵称”。
   await loadUserInfo()
@@ -220,18 +253,21 @@ onUnmounted(() => {
   window.removeEventListener(NOTIFICATION_SYNC_EVENT, handleNotificationSync)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('click', handleClickOutside)
+  document.removeEventListener('focusin', handleClickOutside)
   if (notificationSubscription) notificationSubscription.close()
 })
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header" :class="{ workspace, compact }">
     <div class="site-header__inner">
       <!-- Logo -->
-      <a class="site-header__logo" href="/" @click.prevent="goHome">
+      <a class="site-header__logo" :aria-label="$t('common.appName')" href="/" @click.prevent="goHome">
         <img src="/logo.svg" alt="" width="34" height="37" />
         <span>{{ $t('common.appName') }}</span>
       </a>
+
+      <slot name="navigation" />
 
       <!-- 搜索 -->
       <div ref="searchRoot" class="site-header__search">
@@ -240,6 +276,16 @@ onUnmounted(() => {
           icon="search"
           :placeholder="$t('nav.searchPlaceholder')"
           clearable
+          role="combobox"
+          enterkeyhint="search"
+          autocomplete="off"
+          aria-autocomplete="list"
+          :aria-label="$t('nav.searchPlaceholder')"
+          :aria-expanded="suggestionState !== 'idle'"
+          :aria-controls="suggestionState !== 'idle' ? 'search-options' : undefined"
+          :aria-activedescendant="activeIndex >= 0 ? 'suggestion-' + activeIndex : undefined"
+          @keydown.down="moveSuggestion($event, 1)"
+          @keydown.up="moveSuggestion($event, -1)"
           @update:model-value="onSearchInput"
           @compositionstart="beginRefresh"
           @compositionend="onCompositionEnd"
@@ -259,33 +305,44 @@ onUnmounted(() => {
               <NButton size="sm" @click="onSearchInput(searchQuery)">{{ $t('search.retry') }}</NButton>
             </template>
           </div>
-          <button
-            v-for="result in suggestions"
-            :disabled="suggestionState !== 'done' || result.playable === false"
-            :key="result.id"
-            type="button"
-            class="search-panel__item"
-            @click="selectResult(result)"
-          >
-            <img
-              :src="getCoverUrl(result)"
-              :alt="result.title"
-              class="search-panel__cover"
-              loading="lazy"
-              @error="handleImageError"
-            />
-            <span class="search-panel__info">
-              <span class="search-panel__title">
-                <SearchText class="search-panel__title-text" :text="result.title" :query="displayedQuery" :initials="result.matchKind === 'initials'" />
-                <small v-if="result.versionCount > 1">×{{ result.versionCount }}</small>
-                <NowPlayingTag v-if="isCurrentMusic(result.id)" />
-                <NIcon v-if="result.lrc" name="file-text" :size="13" class="search-panel__lyric" />
+          <NButton v-if="searchQuery.trim()" class="search-all" variant="secondary" @click="showAllResults">
+            <NIcon name="search" :size="16" />
+            <span>{{ $t('search.title') }} · {{ searchQuery.trim() }}</span>
+          </NButton>
+          <div id="search-options" role="listbox" :aria-label="$t('search.tabTracks')">
+            <button
+              v-for="(result, index) in suggestions"
+              :id="'suggestion-' + index"
+              role="option"
+              tabindex="-1"
+              :aria-selected="activeIndex === index"
+              :disabled="suggestionState !== 'done' || result.playable === false"
+              :key="result.id"
+              type="button"
+              class="search-panel__item"
+              @click="selectResult(result)"
+            >
+              <img
+                :src="getCoverUrl(result)"
+                :alt="result.title"
+                class="search-panel__cover"
+                loading="lazy"
+                @error="handleImageError"
+              />
+              <span class="search-panel__info">
+                <span class="search-panel__title">
+                  <SearchText class="search-panel__title-text" :text="result.title" :query="displayedQuery" :initials="result.matchKind === 'initials'" />
+                  <small v-if="result.versionCount > 1">×{{ result.versionCount }}</small>
+                  <NowPlayingTag v-if="isCurrentMusic(result.id)" />
+                  <NIcon v-if="result.lrc" name="file-text" :size="13" class="search-panel__lyric" />
+                </span>
+                <small v-if="result.playable === false">{{ $t('player.notPlayable') }}</small>
+                <small v-if="result.matchKind" class="match-kind">{{ $t('search.reason.' + result.matchKind) }}</small>
+                <span class="search-panel__artist">{{ $t('nav.searchArtist', { artist: result.artist }) }}</span>
+                <span class="search-panel__album">{{ $t('nav.searchAlbum', { album: result.album || $t('common.unknownAlbum') }) }}</span>
               </span>
-              <small v-if="result.matchKind" class="match-kind">{{ $t('search.reason.' + result.matchKind) }}</small>
-              <span class="search-panel__artist">{{ $t('nav.searchArtist', { artist: result.artist }) }}</span>
-              <span class="search-panel__album">{{ $t('nav.searchAlbum', { album: result.album || $t('common.unknownAlbum') }) }}</span>
-            </span>
-          </button>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -330,7 +387,7 @@ onUnmounted(() => {
 
           <NButton size="sm" variant="ghost" icon="list-music" to="/playlists" :title="$t('nav.myPlaylists')" />
           <NButton size="sm" variant="ghost" icon="heart" to="/favorites" :title="$t('nav.myFavorites')" />
-          <NButton size="sm" variant="danger" icon="logout" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
+          <NButton size="sm" variant="danger" icon="logout" :aria-label="$t('nav.logout')" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
         </template>
 
         <span v-else-if="isLoggedIn" class="site-header__user-skeleton" aria-hidden="true">
@@ -345,7 +402,7 @@ onUnmounted(() => {
           <NSkeleton width="76" height="34" radius="8" />
         </span>
 
-        <NButton v-else variant="primary" icon="login" @click="goToLogin">{{ $t('nav.login') }}</NButton>
+        <NButton v-else variant="primary" icon="login" :aria-label="$t('nav.login')" @click="goToLogin">{{ $t('nav.login') }}</NButton>
       </div>
     </div>
     <NModal v-model="showLocalLogout" :title="logoutLabel('退出账号', 'Sign out')" size="sm">
@@ -368,9 +425,7 @@ onUnmounted(() => {
   /* 刘海屏：内容不下沉到状态栏下面 */
   padding-top: var(--n-safe-top);
   border-bottom: 1px solid var(--n-line-subtle);
-  background: rgba(14, 17, 24, 0.78);
-  backdrop-filter: var(--n-blur);
-  -webkit-backdrop-filter: var(--n-blur);
+  background: var(--n-bg-elevated);
 }
 
 .site-header__inner {
@@ -389,7 +444,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: clamp(1.02rem, 1.7vw, 1.25rem);
+  font-size: 1.1875rem;
   font-weight: var(--n-weight-bold);
   color: var(--n-text);
   white-space: nowrap;
@@ -445,7 +500,7 @@ onUnmounted(() => {
 .site-header__search {
   position: relative;
   min-width: 0;
-  max-width: 620px;
+  max-width: 560px;
   width: 100%;
   justify-self: center;
 }
@@ -467,14 +522,16 @@ onUnmounted(() => {
   font-size: var(--n-text-xs);
 }
 .match-kind { color: var(--n-accent-strong); font-size: var(--n-text-xs); }
+.search-all { width: 100%; margin-bottom: var(--n-space-1); }
+.search-all :deep(.n-btn__label) { min-width: 0; overflow: hidden; }
+.search-all span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .search-panel__item:disabled { cursor: not-allowed; }
 .search-panel[aria-busy="false"] .search-panel__item:disabled { opacity: 0.6; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .search-panel__item { animation: suggestion-in 130ms ease-out; }
-}
-@keyframes suggestion-in {
-  from { opacity: 0.65; }
+.search-panel__item[aria-selected="true"] {
+  background: var(--n-accent-soft);
+  outline: var(--n-focus-ring);
+  outline-offset: -2px;
 }
 
 .search-panel {
@@ -488,9 +545,8 @@ onUnmounted(() => {
   padding: var(--n-space-1);
   border: 1px solid var(--n-line);
   border-radius: var(--n-radius);
-  background: var(--n-surface-strong);
-  backdrop-filter: var(--n-blur);
-  -webkit-backdrop-filter: var(--n-blur);
+  background: var(--n-bg-elevated);
+  overscroll-behavior: contain;
   box-shadow: var(--n-shadow-lg);
 }
 
@@ -567,10 +623,6 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--n-space-2);
   justify-content: flex-end;
-}
-
-.site-header__auth :deep(.n-btn--primary) {
-  box-shadow: 0 8px 20px rgba(240, 181, 110, 0.14);
 }
 
 .site-header__user {
@@ -704,5 +756,54 @@ onUnmounted(() => {
   .site-header__user-skeleton-name {
     display: none;
   }
+}
+
+/* 只调整工作区顶栏；独立流程沿用原布局。 */
+.workspace .site-header__inner {
+  width: min(100rem, 100% - 2 * var(--n-content-gutter) - var(--n-safe-left) - var(--n-safe-right));
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: none;
+  gap: var(--n-space-4);
+  padding: 0;
+  min-height: calc(var(--n-header-height) - 1px);
+}
+.workspace .site-header__logo,
+.workspace .site-header__auth,
+.workspace .site-header__search { grid-area: auto; }
+.workspace .site-header__logo { min-width: 44px; min-height: 44px; }
+.workspace .site-header__auth :deep(.n-btn),
+.workspace .site-header__auth :deep(.locale-switcher__trigger),
+.workspace .site-header__auth > a {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+}
+.workspace .site-header__auth :deep(.n-btn--ghost) { display: none; }
+@media (max-width: 1200px) {
+  .workspace .site-header__logo span,
+  .workspace .site-header__nickname,
+  .workspace .site-header__auth .site-header__download,
+  .workspace .site-header__vip { display: none; }
+  .workspace .site-header__inner { gap: .25rem; }
+  .workspace .site-header__user-skeleton { max-width: 44px; overflow: hidden; }
+}
+.workspace.compact .site-header__inner {
+  grid-template-columns: 44px 44px minmax(0, 1fr) auto;
+  gap: 0;
+}
+.workspace .site-header__search :deep(input) { font-size: 1rem; }
+.workspace.compact .site-header__auth { gap: 0; }
+.workspace.compact .site-header__auth .site-header__notice,
+.workspace.compact .site-header__auth .site-header__user,
+.workspace.compact .site-header__auth .site-header__user-skeleton,
+.workspace.compact .site-header__auth :deep(.n-btn__label) { display: none; }
+.workspace.compact .site-header__auth :deep(.n-btn) { width: 44px; padding-inline: 0; }
+.workspace:not(.compact) .site-header__search { min-width: min(360px, 100%); }
+.workspace.compact .site-header__search { max-width: none; }
+.workspace.compact .search-panel__item { gap: var(--n-space-1); padding-inline: var(--n-space-1); }
+@media (max-width: 440px) {
+  .workspace.compact .search-panel__cover { display: none; }
+  .workspace.compact .search-panel__title { flex-wrap: wrap; }
+  .workspace.compact .search-feedback { overflow-wrap: anywhere; padding-inline: var(--n-space-1); }
 }
 </style>

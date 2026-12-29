@@ -1,14 +1,11 @@
 <template>
   <div class="pl-detail">
-    <AmbientBackdrop />
-
     <PageShell width="default">
       <!-- 歌单头 -->
       <section class="hero">
         <NButton
           class="hero__back"
           variant="ghost"
-          size="sm"
           icon="arrow-left"
           @click="goBack"
         >
@@ -20,19 +17,25 @@
             <img
               :src="getPlaylistCover()"
               :srcset="coverSrcset(getPlaylistCover())"
-              sizes="160px"
-              width="160"
-              height="160"
+              sizes="(max-width: 900px) 150px, 200px"
+              width="200"
+              height="200"
               alt=""
               @error="handlePlaylistCoverError"
             />
           </div>
           <div class="hero__text">
             <h1 class="hero__title">{{ playlist?.name || $t('playlistDetail.fallbackName') }}</h1>
-            <p v-if="playlist?.description" class="hero__desc">{{ playlist.description }}</p>
-            <p class="hero__meta">
+            <div v-if="playlist?.description">
+              <p id="playlist-description" class="hero__desc" :class="{ expanded }">{{ playlist.description }}</p>
+              <NButton variant="ghost" :aria-expanded="expanded" aria-controls="playlist-description" @click="expanded = !expanded">
+                {{ $t(expanded ? 'search.collapse' : 'libraryUi.expand') }}
+              </NButton>
+            </div>
+            <p v-if="playlist" class="hero__meta">
+              <span>{{ playlist.creator?.nickname || $t('common.unknownUser') }}</span>
               <NIcon name="music" :size="14" />
-              {{ $t('track.songCount', { count: playlist?.musicCount ?? 0 }) }}
+              {{ $t('track.songCount', { count: playlist.musicCount ?? musicList.length }) }}
             </p>
           </div>
         </div>
@@ -42,12 +45,17 @@
             v-if="musicList.length > 0"
             variant="primary"
             icon="play"
+            :disabled="!musicList.some(item => item.playable !== false)"
             @click="playAll"
           >
             {{ $t('track.playAll') }}
           </NButton>
           <NButton v-if="isOwner" variant="secondary" icon="plus" @click="showAddMusicDialog">
             {{ $t('playlistDetail.addMusic') }}
+          </NButton>
+          <NButton v-if="isOwner" variant="secondary" icon="edit" @click="editPlaylist">{{ $t('playlists.edit') }}</NButton>
+          <NButton v-if="isOwner" variant="secondary" icon="file-up" :to="{ name: 'playlists', query: { target: playlistId } }">
+            {{ $t('libraryUi.importHere') }}
           </NButton>
         </div>
       </section>
@@ -57,54 +65,22 @@
         v-if="loading"
         :rows="6"
         :show-index="true"
-        :cover="48"
+        :cover="40" compact
         :show-duration="true"
         :actions="1"
         icon-actions
         dense
       />
 
+      <NCard v-else-if="failed" role="alert">
+        {{ $t('playlistDetail.loadFailed') }}
+        <NButton @click="fetchPlaylistDetail">{{ $t('common.retry') }}</NButton>
+      </NCard>
       <!-- 曲目列表 -->
       <div v-else-if="musicList.length > 0" class="list">
-        <article
-          v-for="(music, index) in musicList"
-          :key="music.id"
-          class="row"
-          :class="{ 'row--disabled': music.playable === false }"
-        >
-          <span class="row__idx">{{ index + 1 }}</span>
-          <button type="button" class="row__cover-btn" @click="playMusic(music)">
-            <img
-              :src="getCoverUrl(music)"
-              :srcset="coverSrcset(getCoverUrl(music))"
-              sizes="48px"
-              width="48"
-              height="48"
-              :alt="music.title"
-              loading="lazy"
-              @error="handleCoverError"
-            />
-            <span class="row__cover-play"><NIcon name="play" :size="14" /></span>
-          </button>
-          <button type="button" class="row__info" @click="playMusic(music)">
-            <span class="row__title">
-              <span class="row__title-text">{{ music.title }}</span>
-              <NowPlayingTag v-if="isCurrentMusic(music.id)" />
-              <QualityBadge :quality="music.maxQuality" />
-              <span v-if="music.playable === false" class="row__restricted">{{ $t('player.notPlayable') }}</span>
-            </span>
-            <span class="row__artist">{{ music.artist }}</span>
-          </button>
-          <span class="row__dur">{{ formatDuration(music.duration) }}</span>
-          <NButton
-            v-if="isOwner"
-            size="sm"
-            variant="danger"
-            icon="trash-2"
-            :title="$t('playlistDetail.removeFromPlaylist')"
-            @click="removeMusic(music.id)"
-          />
-        </article>
+        <TrackRow v-for="(music, index) in musicList" :key="music.id + '-' + index"
+          :track="music" :position="index + 1" :active="isCurrentMusic(music.id)"
+          :removable="isOwner" :downloadable="false" @play="playMusic(index)" @remove="removeMusic(music.id)" />
       </div>
 
       <!-- 空状态 -->
@@ -139,6 +115,7 @@
           type="button"
           class="results__row"
           :class="{ 'results__row--disabled': music.playable === false }"
+          :disabled="!isOwner || music.playable === false"
           @click="addMusicToPlaylist(music)"
         >
           <img
@@ -170,7 +147,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { useToast } from '@/composables/useToast'
@@ -178,12 +155,15 @@ import NIcon from '@/icons/NIcon.vue'
 import QualityBadge from '@/components/QualityBadge.vue'
 import { NButton, NCard, NInput, NModal } from '@/ui'
 import TrackListSkeleton from '@/components/TrackListSkeleton.vue'
-import { PageShell, AmbientBackdrop } from '@/layouts'
-import { playTracks, playTrackInList, isCurrentMusic } from '@/composables/usePlaybackBridge'
-import NowPlayingTag from '@/components/NowPlayingTag.vue'
+import { PageShell } from '@/layouts'
+import { playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
+import TrackRow from '@/components/TrackRow.vue'
+import { ownsPlaylist, playbackSelection } from '@/utils/libraryPresentation.js'
+import { useAuth } from '@/composables/useAuth'
 import { tryOpenPlaylistInApp } from '@/utils/nativeAppOpen.js'
-import { getUser } from '@/utils/userStore.js'
+import { verifiedUser } from '@/utils/userStore.js'
 import { coverSrcset, musicCoverUrl } from '@/utils/coverImage'
+import { fallbackCover } from '@/utils/coverFallback.js'
 import { t } from '@/i18n'
 import { avatarUrl } from '@/utils/userAvatar.js'
 import { applyPageSeo, DEFAULT_ROBOTS, PRIVATE_ROBOTS, SITE_ORIGIN } from '@/utils/seoMeta'
@@ -201,23 +181,33 @@ const searchResults = ref([])
 
 const playlistId = computed(() => route.params.id)
 
-const currentUser = computed(() => getUser())
-
-const isOwner = computed(() => {
-  if (!currentUser.value || !playlist.value) return false
-  return currentUser.value.id === playlist.value.userId
-})
+const { token: authToken } = useAuth()
+const isOwner = computed(() => !!authToken.value && ownsPlaylist(verifiedUser(), playlist.value))
+const canEdit = () => ownsPlaylist(verifiedUser(), playlist.value) && String(playlist.value.id) === String(playlistId.value)
+const expanded = ref(false)
+const failed = ref(false)
+let revision = 0
+let searchRound = 0
 
 const getToken = () => {
   return localStorage.getItem('userToken')
 }
 
 const fetchPlaylistDetail = async () => {
+  const request = ++revision
+  const token = getToken()
+  const valid = () => request === revision && token === getToken()
   loading.value = true
+  failed.value = false
   try {
     // 先获取歌单的基本信息
-    await fetchPlaylistInfo()
-    
+    await fetchPlaylistInfo(valid)
+    if (!valid()) return
+    if (!playlist.value) {
+      failed.value = true
+      return
+    }
+
     // 然后获取歌单的音乐列表；携带 token 时高权限账号可获得正确的 playable 状态
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/playlist/music/${playlistId.value}`, {
       method: 'GET',
@@ -225,25 +215,29 @@ const fetchPlaylistDetail = async () => {
     })
     
     const data = await response.json()
-    if (data.success) {
-      musicList.value = data.musicList || []
+    if (!valid()) return
+    if (response.ok && data.success && Array.isArray(data.musicList)) {
+      musicList.value = data.musicList
       // 更新歌单的音乐数量
       if (playlist.value && data.total !== undefined) {
         playlist.value.musicCount = data.total
       }
       if (playlist.value) applyPlaylistSeo()
     } else {
+      failed.value = true
       toast.error(data.message || t('playlistDetail.loadFailed'))
     }
   } catch (error) {
+    if (!valid()) return
+    failed.value = true
     console.error('获取歌单详情失败:', error)
     toast.error(t('playlistDetail.loadFailed'))
   } finally {
-    loading.value = false
+    if (valid()) loading.value = false
   }
 }
 
-const fetchPlaylistInfo = async () => {
+const fetchPlaylistInfo = async (valid) => {
   try {
     // 直接获取歌单详情（不需要token）
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/playlist/${playlistId.value}`, {
@@ -251,7 +245,8 @@ const fetchPlaylistInfo = async () => {
     })
     
     const data = await response.json()
-    if (data.success && data.playlist) {
+    if (!valid()) return
+    if (response.ok && data.success && String(data.playlist?.id) === String(playlistId.value)) {
       playlist.value = data.playlist
       applyPlaylistSeo()
     } else {
@@ -281,14 +276,9 @@ const toTrack = (music) => ({
   playable: music.playable !== false,
 })
 
-const playMusic = (music) => {
-  if (music?.playable === false) {
-    toast.error(t('player.notPlayable'))
-    return
-  }
-  // 以歌单为播放队列，保证「下一首」能接着播放
-  const playableTracks = musicList.value.filter((item) => item.playable !== false)
-  playTrackInList(toTrack(music), playableTracks.map(toTrack))
+const playMusic = index => {
+  const selection = playbackSelection(musicList.value, index)
+  if (selection) playTracks(selection.tracks.map(toTrack), selection.index)
 }
 
 const playAll = () => {
@@ -302,13 +292,6 @@ const playAll = () => {
   toast.success(t('playlistDetail.playAllStarted', { count: playableTracks.length }))
 }
 
-const formatDuration = (seconds) => {
-  if (!seconds) return '0:00'
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  return `${mins}:${secs.toString().padStart(2, '0')}`
-}
-
 const getCoverUrl = (music) => musicCoverUrl(music)
 
 const getPlaylistCover = () => {
@@ -317,7 +300,7 @@ const getPlaylistCover = () => {
     return getCoverUrl(musicList.value[0])
   }
   // 如果没有音乐，使用用户头像
-  const userId = currentUser.value ? currentUser.value.id : 'default';
+  const userId = playlist.value?.userId ?? 'default'
   return avatarUrl(userId);
 }
 
@@ -392,25 +375,29 @@ const applyPlaylistSeo = () => {
 }
 
 const handleCoverError = (event) => {
-  event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
+  fallbackCover(event.target, `${API_CONFIG.BASE_URL}/api/music/cover/0`)
 }
 
 const handlePlaylistCoverError = (event) => {
-  const userId = currentUser.value ? currentUser.value.id : 'default';
-  event.target.src = avatarUrl(userId);
+  const userId = playlist.value?.userId ?? 'default'
+  fallbackCover(event.target, avatarUrl(userId))
 }
 
 const showAddMusicDialog = () => {
+  if (!canEdit()) return
   showAddMusic.value = true
 }
 
 const closeAddMusicDialog = () => {
+  searchRound++
   showAddMusic.value = false
   searchQuery.value = ''
   searchResults.value = []
 }
 
 const handleSearch = async () => {
+  const round = ++searchRound
+  if (!canEdit()) return
   if (!searchQuery.value.trim()) {
     searchResults.value = []
     return
@@ -429,6 +416,7 @@ const handleSearch = async () => {
     })
     
     const data = await response.json()
+    if (round !== searchRound || !canEdit()) return
     if (data.success && Array.isArray(data.results)) {
       searchResults.value = data.results
     } else {
@@ -440,6 +428,8 @@ const handleSearch = async () => {
 }
 
 const addMusicToPlaylist = async (music) => {
+  if (!canEdit()) return
+  const request = revision
   if (music?.playable === false) {
     toast.error(t('player.notPlayable'))
     return
@@ -459,6 +449,7 @@ const addMusicToPlaylist = async (music) => {
     })
     
     const data = await response.json()
+    if (request !== revision || !canEdit()) return
     if (data.success) {
       toast.success(t('playlistDetail.addSuccess'))
       closeAddMusicDialog()
@@ -473,6 +464,8 @@ const addMusicToPlaylist = async (music) => {
 }
 
 const removeMusic = async (musicId) => {
+  if (!canEdit()) return
+  const request = revision
   if (!confirm(t('playlistDetail.removeConfirm'))) return
   
   try {
@@ -490,6 +483,7 @@ const removeMusic = async (musicId) => {
     })
     
     const data = await response.json()
+    if (request !== revision || !canEdit()) return
     if (data.success) {
       toast.success(t('playlistDetail.removeSuccess'))
       await fetchPlaylistDetail()
@@ -503,13 +497,7 @@ const removeMusic = async (musicId) => {
 }
 
 const editPlaylist = () => {
-  router.push(`/playlists`)
-}
-
-const confirmDelete = () => {
-  if (!confirm(t('playlistDetail.deleteConfirm', { name: playlist.value?.name }))) return
-  
-  router.push(`/playlists`)
+  if (canEdit()) router.push({ name: 'playlists', query: { edit: playlistId.value } })
 }
 
 const goBack = () => {
@@ -521,8 +509,15 @@ onMounted(() => {
   if (playlistId.value) {
     tryOpenPlaylistInApp(playlistId.value)
   }
-  fetchPlaylistDetail()
 })
+watch([playlistId, authToken], () => {
+  closeAddMusicDialog()
+  expanded.value = false
+  playlist.value = null
+  musicList.value = []
+  fetchPlaylistDetail()
+}, { immediate: true })
+onBeforeUnmount(() => { revision++; searchRound++ })
 </script>
 
 <style scoped>
@@ -552,7 +547,7 @@ onMounted(() => {
 
 .hero__cover {
   flex: none;
-  width: clamp(120px, 20vw, 180px);
+  width: clamp(180px, 20vw, 220px);
   aspect-ratio: 1;
   border-radius: var(--n-radius-lg);
   overflow: hidden;
@@ -574,7 +569,7 @@ onMounted(() => {
 
 .hero__title {
   margin: 0 0 var(--n-space-2);
-  font-size: clamp(1.5rem, 3.4vw, 2.2rem);
+  font-size: 30px;
   font-weight: var(--n-weight-bold);
   letter-spacing: -0.03em;
   line-height: 1.12;
@@ -593,7 +588,10 @@ onMounted(() => {
   overflow: hidden;
 }
 
+.hero__desc.expanded { display: block; white-space: pre-wrap; }
+.hero__desc, .hero__meta { overflow-wrap: anywhere; }
 .hero__meta {
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: var(--n-space-2);
@@ -609,138 +607,7 @@ onMounted(() => {
   margin-top: var(--n-space-5);
 }
 
-/* ==================== 状态 ==================== */
-/* ==================== 曲目列表 ==================== */
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--n-space-2);
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--n-space-4);
-  padding: var(--n-space-2) var(--n-space-4);
-  border: 1px solid var(--n-line);
-  border-radius: var(--n-radius-lg);
-  background: var(--n-surface);
-  transition: border-color var(--n-duration-fast) var(--n-ease), background var(--n-duration-fast) var(--n-ease);
-}
-
-@media (hover: hover) {
-  .row:hover {
-    border-color: var(--n-line-strong);
-    background: var(--n-surface-hover);
-  }
-}
-
-.row--disabled {
-  opacity: 0.55;
-}
-
-.row--disabled .row__cover-btn img {
-  filter: grayscale(1);
-}
-
-.row__idx {
-  flex: none;
-  width: 28px;
-  text-align: center;
-  color: var(--n-text-faint);
-  font-size: var(--n-text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.row__cover-btn {
-  position: relative;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--n-radius-sm);
-  overflow: hidden;
-  border: 1px solid var(--n-line-subtle);
-}
-
-.row__cover-btn img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.row__cover-play {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(4, 9, 11, 0.55);
-  color: var(--n-accent-strong);
-  opacity: 0;
-  transition: opacity var(--n-duration-fast) var(--n-ease);
-}
-
-@media (hover: hover) {
-  .row__cover-btn:hover .row__cover-play {
-    opacity: 1;
-  }
-}
-
-/* 触摸端没有 hover，遮罩常显一角，提示「这里可以播放」 */
-@media (hover: none) {
-  .row__cover-play {
-    opacity: 1;
-    background: rgba(4, 9, 11, 0.28);
-  }
-}
-
-.row__info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-}
-
-.row__title {
-  display: flex;
-  align-items: center;
-  gap: var(--n-space-1);
-  min-width: 0;
-  color: var(--n-text);
-  font-size: var(--n-text-base);
-  font-weight: var(--n-weight-medium);
-}
-
-.row__title-text {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.row__restricted {
-  flex: none;
-  color: var(--n-warning);
-  font-size: var(--n-text-xs);
-  font-weight: var(--n-weight-medium);
-}
-
-.row__artist {
-  color: var(--n-text-muted);
-  font-size: var(--n-text-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.row__dur {
-  flex: none;
-  color: var(--n-text-faint);
-  font-size: var(--n-text-sm);
-  font-variant-numeric: tabular-nums;
-}
+.list { container-type: inline-size; }
 
 /* ==================== 空状态 ==================== */
 .empty {
@@ -877,20 +744,11 @@ onMounted(() => {
   font-size: var(--n-text-sm);
 }
 
-/* ==================== 响应式 ==================== */
+@media (max-width: 900px) {
+  .hero__cover { width: 150px; }
+  .hero__title { font-size: 24px; }
+}
 @media (max-width: 560px) {
-  .hero__main {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--n-space-4);
-  }
-
-  .hero__cover {
-    width: 140px;
-  }
-
-  .row__dur {
-    display: none;
-  }
+  .hero__main { flex-direction: column; align-items: flex-start; gap: var(--n-space-4); }
 }
 </style>

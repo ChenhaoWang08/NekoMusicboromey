@@ -8,7 +8,8 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { NButton, NCard, NInput } from '@/ui'
-import { PageShell, AmbientBackdrop } from '@/layouts'
+import { PageShell } from '@/layouts'
+import { verifiedUser } from '@/utils/userStore.js'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/i18n'
 
@@ -20,7 +21,7 @@ const playlistDescription = ref('')
 const submitting = ref(false)
 
 async function handleCreatePlaylist() {
-  if (submitting.value) return
+  if (submitting.value || !verifiedUser()) return
   submitting.value = true
 
   try {
@@ -40,6 +41,7 @@ async function handleCreatePlaylist() {
     })
     const data = await response.json()
 
+    if (localStorage.getItem('userToken') !== token) return
     if (data.success) {
       toast.success(t('createPlaylist.created'))
       router.push('/playlists')
@@ -60,19 +62,17 @@ function goBack() {
 </script>
 
 <template>
-  <AmbientBackdrop />
-
   <PageShell width="narrow" flush-top>
     <header class="head">
       <NButton
         class="head__back"
         variant="ghost"
-        size="sm"
         icon="arrow-left"
         @click="goBack"
       >
         {{ $t('createPlaylist.back') }}
       </NButton>
+      <span>{{ $t('libraryUi.cloud') }}</span>
       <h1 class="head__title">{{ $t('playlists.create') }}</h1>
       <p class="head__lede">{{ $t('createPlaylist.lede') }}</p>
     </header>

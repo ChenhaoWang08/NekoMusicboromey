@@ -90,6 +90,8 @@ defineExpose({ open: () => drawer.value.showModal() })
 .nav-link:hover { background: var(--n-surface-hover); color: var(--n-text); }
 .nav-link.current { background: var(--n-accent-soft); color: var(--n-accent-strong); }
 .nav-link:focus-visible { outline: var(--n-focus-ring); outline-offset: -2px; }
+/* 抽屉锁滚动时保持滚动条占位，避免临界宽度反复切换导航。 */
+:global(html:has(.app--workspace)) { scrollbar-gutter: stable; }
 :global(html:has(#workspace-menu[open])) { overflow: hidden; }
 dialog {
   position: fixed;

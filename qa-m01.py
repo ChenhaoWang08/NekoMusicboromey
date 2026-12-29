@@ -24,7 +24,7 @@ with sync_playwright() as p:
         page.goto(origin + '/')
         nav = page.locator('#workspace-nav')
         nav.wait_for()
-        for w in [320, 390, 560, 768, 900, 901, 1200, 1440, 1920, 2560]:
+        for w in [320, 390, 560, 768, 900, 901, 911, 1200, 1440, 1450, 1920, 2560]:
             page.set_viewport_size({'width': w, 'height': 740})
             page.wait_for_function("""() => {
               const el = document.querySelector('[data-layout]')
@@ -32,12 +32,22 @@ with sync_playwright() as p:
             }""")
             print(engine.name, w, nav.bounding_box(), flush=True)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            assert nav.locator('a').count() == (5 if w <= 900 else 10)
+            width = page.locator('[data-layout]').evaluate('el => el.clientWidth')
+            assert nav.locator('a').count() == (5 if width <= 900 else 10)
+            rect = nav.bounding_box()
+            if width <= 900:
+                assert rect['height'] == 56
+            else:
+                assert rect['width'] == (224 if width >= 1440 else 72)
+            assert page.locator('.site-header').bounding_box()['height'] == (56 if width <= 900 else 64)
+            assert page.locator('main').bounding_box()['width'] <= 1600
             assert page.locator('.global-player').count() == 1
             assert page.locator('.app-player[inert]').count() == 1
-            if w in [320, 901]:
+            if w in [320, 901, 911, 1440] and width < 1440:
                 page.locator('[aria-controls=workspace-menu]').click()
                 page.locator('#workspace-menu[open]').wait_for()
+                page.locator('#workspace-menu a[href="/local-library"]').focus()
+                assert page.locator('#workspace-menu[open]').count() == 1
                 page.keyboard.press('Escape')
                 page.locator('#workspace-menu').wait_for(state='hidden')
         page.locator('[aria-controls=workspace-nav]').click()

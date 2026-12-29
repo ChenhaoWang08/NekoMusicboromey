@@ -33,16 +33,19 @@ with sync_playwright() as p:
             print(engine.name, w, nav.bounding_box(), flush=True)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert nav.locator('a').count() == (5 if w <= 900 else 10)
-            assert page.locator('audio').count() == 1
+            assert page.locator('.global-player').count() == 1
+            assert page.locator('.app-player[inert]').count() == 1
             if w in [320, 901]:
                 page.locator('[aria-controls=workspace-menu]').click()
                 page.locator('#workspace-menu[open]').wait_for()
                 page.keyboard.press('Escape')
                 page.locator('#workspace-menu').wait_for(state='hidden')
         page.locator('[aria-controls=workspace-nav]').click()
-        assert nav.bounding_box()['width'] == 72
+        page.wait_for_function("document.getElementById('workspace-nav').offsetWidth === 72")
+        player = page.locator('.global-player').element_handle()
         nav.locator('a[href="/ranking"]').click()
         page.wait_for_url(origin + '/ranking')
+        assert player.evaluate("el => el === document.querySelector('.global-player')")
         page.go_back()
         page.wait_for_url(origin + '/')
         page.goto(origin + '/search?q=a%2Fb')

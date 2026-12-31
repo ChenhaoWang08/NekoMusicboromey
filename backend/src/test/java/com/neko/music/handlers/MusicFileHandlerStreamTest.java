@@ -45,6 +45,7 @@ class MusicFileHandlerStreamTest {
             Files.writeString(fakeWorker, """
                     import json
                     import os
+                    import struct
                     import sys
                     for line in sys.stdin:
                         command = json.loads(line)
@@ -52,10 +53,13 @@ class MusicFileHandlerStreamTest {
                             break
                         out = command["outputDir"]
                         os.makedirs(out, exist_ok=True)
-                        open(os.path.join(out, "vocals-000.wav"), "w").write("v" * 60)
-                        open(os.path.join(out, "accompaniment-000.wav"), "w").write("a" * 60)
-                        open(os.path.join(out, "vocals.wav"), "w").write("v" * 60)
-                        open(os.path.join(out, "accompaniment.wav"), "w").write("a" * 60)
+                        size = 13230 * 8
+                        header = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36+size, b"WAVEfmt ", 16,
+                                             3, 2, 44100, 44100*8, 8, 32, b"data", size)
+                        for stem in ["vocals", "accompaniment"]:
+                            for suffix in ["-000.wav", ".wav"]:
+                                with open(os.path.join(out, stem + suffix), "wb") as file:
+                                    file.write(header + bytes(size))
                         print('{"event":"start","totalChunks":1,"sampleRate":44100,"device":"cpu","chunkSeconds":45.0,"revision":"harmony-v4-r2"}', flush=True)
                         print('{"event":"chunk","index":0,"totalChunks":1,"startSec":0,"endSec":0.3,"vocals":"vocals-000.wav","accompaniment":"accompaniment-000.wav"}', flush=True)
                         print('{"event":"done","totalChunks":1,"degraded":false}', flush=True)
@@ -94,6 +98,18 @@ class MusicFileHandlerStreamTest {
             assertTrue(text.contains("/media/music/" + musicId + "/vocals-v4.wav"));
             assertEquals("text/event-stream;charset=UTF-8", headers.get("content-type"));
             assertEquals("no-cache, no-store, must-revalidate", headers.get("cache-control"));
+
+            CountDownLatch replayed = new CountDownLatch(1);
+            new MusicFileHandler(dependencies).doGet(request(musicId, replayed), response(sink, headers));
+            assertTrue(replayed.await(5, TimeUnit.SECONDS));
+            String cached = sink.get().toString();
+            assertTrue(cached.contains("event: meta"));
+            assertTrue(cached.indexOf("event: chunk") > cached.indexOf("event: meta"));
+            assertTrue(cached.indexOf("event: done") > cached.indexOf("event: chunk"));
+            assertTrue(cached.contains("/media/music/" + musicId + "/vocals-v4-000.wav"));
+            assertTrue(cached.contains("/media/music/" + musicId + "/accompaniment-v4-000.wav"));
+            assertTrue(cached.contains("/media/music/" + musicId + "/vocals-v4.wav"));
+            assertTrue(cached.contains("/media/music/" + musicId + "/accompaniment-v4.wav"));
         } finally {
             restore("neko.separation.python", previousPython);
             restore("neko.separation.worker", previousWorker);

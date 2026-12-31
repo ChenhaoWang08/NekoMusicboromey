@@ -8,6 +8,10 @@ import com.neko.music.util.MusicAssetLocator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.UnsupportedAudioFileException;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.ByteArrayInputStream;
@@ -52,7 +56,9 @@ public final class MusicSeparationService {
     private static final String REVISION = "harmony-v4-r2";
     private static final String EXTENSION = ".wav";
     private static final String MODEL = "htdemucs";
+    private static final int SAMPLE_RATE = 44100;
     private static final double CHUNK_SECONDS = 45.0;
+    private static final int CHUNK_FRAMES = (int) (SAMPLE_RATE * CHUNK_SECONDS);
     private static final int MAX_IDLE_WORKERS = 1;
     private static final long PROCESS_TIMEOUT_MINUTES = 30;
     private static final long MEMORY_RETRY_MILLIS = 1000L;
@@ -94,15 +100,19 @@ public final class MusicSeparationService {
         return value.isEmpty() ? "auto" : value;
     }
 
-    /** 兼容原有同步调用：等待整首完成并返回两条完整媒体文件。 */
+    /** 同步调用只需要整轨地址，命中缓存时无需逐片读取文件头。 */
     public static Result separate(int musicId) throws IOException {
-        return submit(musicId).awaitResult();
+        return submit(musicId, false).awaitResult();
     }
 
     /**
      * 提交或复用同一歌曲的分离任务。内存充足时立即并行启动，仅在内存紧张时短暂排队。
      */
     public static Job submit(int musicId) throws IOException {
+        return submit(musicId, true);
+    }
+
+    private static Job submit(int musicId, boolean replayChunks) throws IOException {
         if (musicId <= 0) {
             throw new IOException("music.id_invalid");
         }
@@ -112,7 +122,16 @@ public final class MusicSeparationService {
         Path vocals = derivedDir.resolve(VOCALS_FILE);
         Path accompaniment = derivedDir.resolve(ACCOMPANIMENT_FILE);
         if (validV4Cache(source, vocals, accompaniment)) {
-            return Job.completed(musicId, new Result(vocals, accompaniment));
+            Job cached = new Job(musicId);
+            if (replayChunks) {
+                try {
+                    replayCachedChunks(cached, vocals, accompaniment);
+                } catch (IOException | UnsupportedAudioFileException e) {
+                    logger.warn("分离缓存分片不可用，仅返回整轨 musicId={} 原因={}", musicId, e.getMessage());
+                }
+            }
+            cached.succeed(new Result(vocals, accompaniment));
+            return cached;
         }
 
         PendingJob pending = new PendingJob(
@@ -288,12 +307,12 @@ public final class MusicSeparationService {
                     if (counters[0] != 0 || !event.has("revision")
                             || !REVISION.equals(event.get("revision").getAsString())
                             || !("cpu".equals(reportedDevice) || "cuda".equals(reportedDevice))
-                            || event.get("sampleRate").getAsInt() != 44100
+                            || event.get("sampleRate").getAsInt() != SAMPLE_RATE
                             || event.get("chunkSeconds").getAsDouble() != CHUNK_SECONDS) {
                         throw new IllegalStateException("V4 工作进程版本或参数不符");
                     }
                     counters[0] = event.get("totalChunks").getAsInt();
-                    job.meta(counters[0], 44100, reportedDevice, CHUNK_SECONDS);
+                    job.meta(counters[0], SAMPLE_RATE, reportedDevice, CHUNK_SECONDS);
                     logger.info("Harmony V4 分离开始 musicId={} device={} chunks={}",
                             job.musicId, reportedDevice, counters[0]);
                 }
@@ -358,6 +377,44 @@ public final class MusicSeparationService {
         return "%s-%s-%03d".formatted(stem, CHUNK_VERSION, index) + EXTENSION;
     }
 
+    /** 从整轨帧数确定末片边界。先核对全部双轨，避免中途缺片时客户端误判已收齐。 */
+    private static void replayCachedChunks(Job job, Path vocals, Path accompaniment)
+            throws IOException, UnsupportedAudioFileException {
+        int frames = wavFrames(vocals);
+        if (wavFrames(accompaniment) != frames) {
+            throw new IOException("整轨帧数不一致");
+        }
+        int count = Math.ceilDiv(frames, CHUNK_FRAMES);
+        for (int i = 0; i < count; i++) {
+            int expected = Math.min(CHUNK_FRAMES, frames - i * CHUNK_FRAMES);
+            Path voice = vocals.resolveSibling(chunkFileName("vocals", i));
+            Path other = accompaniment.resolveSibling(chunkFileName("accompaniment", i));
+            if (Files.size(voice) != Files.size(other)
+                    || wavFrames(voice) != expected || wavFrames(other) != expected) {
+                throw new IOException("分片双轨不完整，序号=" + i);
+            }
+        }
+        job.meta(count, SAMPLE_RATE, "cache", CHUNK_SECONDS);
+        for (int i = 0; i < count; i++) {
+            double end = i == count - 1 ? frames / (double) SAMPLE_RATE : (i + 1) * CHUNK_SECONDS;
+            job.chunk(i, count, i * CHUNK_SECONDS, end,
+                    chunkFileName("vocals", i), chunkFileName("accompaniment", i));
+        }
+    }
+
+    private static int wavFrames(Path file) throws IOException, UnsupportedAudioFileException {
+        AudioFileFormat wav = AudioSystem.getAudioFileFormat(file.toFile());
+        AudioFormat format = wav.getFormat();
+        int frames = wav.getFrameLength();
+        if (!AudioFileFormat.Type.WAVE.equals(wav.getType()) || frames <= 0
+                || !AudioFormat.Encoding.PCM_FLOAT.equals(format.getEncoding())
+                || format.getSampleRate() != SAMPLE_RATE || format.getChannels() != 2
+                || format.getSampleSizeInBits() != 32 || Files.size(file) < 44L + frames * 8L) {
+            throw new IOException("分离音轨格式或长度异常：" + file.getFileName());
+        }
+        return frames;
+    }
+
     private static List<Path> chunkFiles(Path derivedDir, String stem) throws IOException {
         String prefix = stem + "-" + CHUNK_VERSION + "-";
         try (Stream<Path> files = Files.list(derivedDir)) {
@@ -388,7 +445,7 @@ public final class MusicSeparationService {
                 "-i", source.toString(),
                 "-vn",
                 "-ac", "2",
-                "-ar", "44100",
+                "-ar", Integer.toString(SAMPLE_RATE),
                 "-c:a", "pcm_f32le",
                 target.toString());
         pb.redirectErrorStream(true);
@@ -800,12 +857,6 @@ public final class MusicSeparationService {
 
         private Job(int musicId) {
             this.musicId = musicId;
-        }
-
-        private static Job completed(int musicId, Result result) {
-            Job job = new Job(musicId);
-            job.succeed(result);
-            return job;
         }
 
         public String jobId() {

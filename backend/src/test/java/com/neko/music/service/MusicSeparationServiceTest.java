@@ -8,9 +8,13 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +49,71 @@ class MusicSeparationServiceTest {
             assertFalse(MusicSeparationService.validV4Cache(source, vocals, other));
         } finally {
             deleteTree(root);
+        }
+    }
+
+    @Test
+    void replaysCompletePairsWithExactTailAndFallsBackWithoutPartialEvents() throws Exception {
+        int musicId = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
+        Path source = MusicAssetLocator.audioDir().resolve(musicId + ".mp3");
+        Path dir = MusicAssetLocator.derivedDir(musicId);
+        Path vocals = dir.resolve(MusicSeparationService.VOCALS_FILE);
+        Path other = dir.resolve(MusicSeparationService.ACCOMPANIMENT_FILE);
+        int chunk = 45 * 44100;
+        int tail = 288120;
+        try {
+            writeShortWav(source);
+            Files.createDirectories(dir);
+            for (String stem : List.of("vocals", "accompaniment")) {
+                writeFloatWav(dir.resolve(stem + "-v4.wav"), chunk * 6 + tail);
+                for (int i = 0; i < 7; i++) {
+                    writeFloatWav(dir.resolve("%s-v4-%03d.wav".formatted(stem, i)), i == 6 ? tail : chunk);
+                }
+            }
+            MusicSeparationService.writeV4Marker(MusicSeparationService.sourceStamp(source), vocals, other);
+            List<MusicSeparationService.Event> events = collectEvents(MusicSeparationService.submit(musicId));
+            assertEquals(9, events.size());
+            assertEquals("meta", events.getFirst().name());
+            assertEquals("cache", events.getFirst().data().get("device"));
+            assertEquals(7, events.getFirst().data().get("totalChunks"));
+            for (int i = 0; i < 7; i++) {
+                var event = events.get(i + 1);
+                assertEquals("chunk", event.name());
+                assertEquals(i, event.data().get("index"));
+                assertEquals(7, event.data().get("totalChunks"));
+                assertEquals(i * 45.0, event.data().get("startSec"));
+                assertEquals(i == 6 ? 270 + tail / 44100.0 : (i + 1) * 45.0, event.data().get("endSec"));
+                assertEquals("vocals-v4-%03d.wav".formatted(i), event.data().get("vocalsFile"));
+                assertEquals("accompaniment-v4-%03d.wav".formatted(i), event.data().get("accompanimentFile"));
+            }
+            assertEquals("done", events.getLast().name());
+            assertEquals(events, collectEvents(MusicSeparationService.submit(musicId)));
+            assertEquals(new MusicSeparationService.Result(vocals, other), MusicSeparationService.separate(musicId));
+
+            Path last = dir.resolve("accompaniment-v4-006.wav");
+            Files.delete(last);
+            assertEquals(List.of(events.getLast()), collectEvents(MusicSeparationService.submit(musicId)));
+            writeFloatWav(last, tail - 1);
+            writeFloatWav(dir.resolve("vocals-v4-006.wav"), tail - 1);
+            assertEquals(List.of(events.getLast()), collectEvents(MusicSeparationService.submit(musicId)));
+        } finally {
+            cleanup(List.of(musicId));
+        }
+    }
+
+    // 以稀疏文件模拟实际双声道浮点 WAV，无需生成或读入整首音频。
+    private static void writeFloatWav(Path file, int frames) throws Exception {
+        int bytes = frames * 8;
+        ByteBuffer header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+        header.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(36 + bytes)
+                .put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16)
+                .putShort((short) 3).putShort((short) 2).putInt(44100).putInt(44100 * 8)
+                .putShort((short) 8).putShort((short) 32)
+                .put("data".getBytes(StandardCharsets.US_ASCII)).putInt(bytes);
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            channel.write(header.flip());
+            channel.position(43L + bytes).write(ByteBuffer.allocate(1));
         }
     }
 

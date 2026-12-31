@@ -116,7 +116,8 @@ curl -fsSI http://127.0.0.1:65535/
 HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 `/opt/neko/harmony_v4/weights/`，或通过 `NEKO_SEPARATION_WORKER` 指向其他目录下带 `weights/`
 子目录的 `harmony_v4.py`。CUDA 与显存预算允许时自动使用 GPU FP32，显存不足时回退 CPU 八线程。
-分离任务默认并行，仅在可用内存不足以容纳新任务时短暂排队。旧版 V1/V3 引擎及其
+分离任务默认并行，仅在可用内存不足以容纳新任务时短暂排队。流式接口命中完整分片缓存时，
+按播放顺序重放人声和伴奏分片地址，客户端收到首对分片即可开始混音。旧版 V1/V3 引擎及其
 `audio_separation.*` 系统设置已移除。
 
 音频文件位于 `backend/Music/{id}.*`，封面优先保存为 `backend/Music/derived/{id}/cover.*`，并尽量嵌入音频；声纹索引位于 `backend/Music/.fingerprints/`，待审核上传与客户端发布包分别位于 `backend/user_upload/` 与 `backend/releases/`。头像统一由 NekoAuth 保存。复用已有部署的数据时，可在 `backend/.env` 设置 `NEKO_DATA_DIR=/原后端运行目录`；配置文件为 `backend/config.yml`（只含 MySQL 引导信息，密码等敏感项请勿提交到 Git）；运行时配置存

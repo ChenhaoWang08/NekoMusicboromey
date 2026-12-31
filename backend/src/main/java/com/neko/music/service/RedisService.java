@@ -3,6 +3,8 @@ package com.neko.music.service;
 import com.neko.music.config.ConfigManager;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.ScanArgs;
+import io.lettuce.core.ScanCursor;
 import io.lettuce.core.SetArgs;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.resource.ClientResources;
@@ -15,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -229,6 +232,27 @@ public class RedisService {
         } catch (Exception e) {
             logger.error("执行Redis Lua脚本(数组结果)失败: {}", e.getMessage(), e);
             return null;
+        } finally {
+            returnConnection(conn);
+        }
+    }
+
+    /** 分页扫描匹配的键，失败时交由调用方安排重试。 */
+    public Set<String> scanKeys(String pattern) {
+        StatefulRedisConnection<String, String> conn = null;
+        try {
+            conn = connectionPool.borrowObject();
+            ScanArgs args = ScanArgs.Builder.matches(pattern).limit(500);
+            ScanCursor cursor = ScanCursor.INITIAL;
+            Set<String> keys = new HashSet<>();
+            do {
+                var page = conn.sync().scan(cursor, args);
+                keys.addAll(page.getKeys());
+                cursor = page;
+            } while (!cursor.isFinished());
+            return keys;
+        } catch (Exception e) {
+            throw new IllegalStateException("扫描 Redis 键失败", e);
         } finally {
             returnConnection(conn);
         }

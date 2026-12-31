@@ -13,7 +13,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -21,6 +21,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.IntFunction;
 
 /**
@@ -30,8 +31,7 @@ import java.util.function.IntFunction;
  * 临时歌单操作权限；房间标识、成员数、临时歌单和播放状态都以本服务为准，客户端只
  * 提交操作意图，随后接收 WebSocket 广播。</p>
  *
- * <p>当前部署模型与站内消息推送一致，按单 JVM 实现。未来若水平扩容，需要把房间
- * 状态与广播替换为 Redis 状态和 Pub/Sub，但对外 WebSocket 契约可以保持不变。</p>
+ * <p>单 JVM 负责控制和广播。房间状态写入 Redis，重启后恢复未过期的房间和曲终任务。</p>
  */
 public final class ListenTogetherService implements AutoCloseable {
 
@@ -39,7 +39,7 @@ public final class ListenTogetherService implements AutoCloseable {
 
     /** 创建房间无需任何选项，人数上限是固定的产品规则。 */
     public static final int MAX_MEMBERS_PER_ROOM = 10;
-    public static final int MAX_PLAYLIST_ITEMS = 200;
+    public static final int MAX_PLAYLIST_ITEMS = 65_535;
 
     private static final int WS_TICKET_TTL_SECONDS = 30;
     private static final int WS_TICKET_ATTEMPTS = 3;
@@ -58,10 +58,22 @@ public final class ListenTogetherService implements AutoCloseable {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** 只暴露服务需要的 Redis 能力，便于单元测试替换。 */
-    public interface TicketStore {
+    public interface Store {
         boolean putIfAbsent(String key, String value, int ttlSeconds);
 
         String take(String key);
+
+        Set<String> roomTokens();
+
+        StoredRoom readRoom(String token);
+
+        /** playlist 为 null 时沿用已有列表；列表已丢失则返回 false 请求全量重写。 */
+        boolean saveRoom(String token, String state, String playlist, long expiresAt);
+
+        boolean deleteRoom(String token);
+    }
+
+    public record StoredRoom(String state, String playlist) {
     }
 
     /** WebSocket 连接的最小抽象；endpoint 负责把 JSON 写到具体 Session。 */
@@ -110,30 +122,16 @@ public final class ListenTogetherService implements AutoCloseable {
         }
     }
 
-    private static final class Member {
-        private final int userId;
-        private String nickname;
-        private long lastSeenAt;
-
-        private Member(int userId, String nickname, long lastSeenAt) {
-            this.userId = userId;
-            this.nickname = nickname;
-            this.lastSeenAt = lastSeenAt;
-        }
+    private record Member(int userId, String nickname, long lastSeenAt) {
     }
 
-    private static final class PlaylistItem {
-        private final String entryId;
-        private final Track track;
-        private final int addedByUserId;
-        private final long addedAt;
+    private record PlaylistItem(String entryId, Track track, int addedByUserId, long addedAt) {
+    }
 
-        private PlaylistItem(String entryId, Track track, int addedByUserId, long addedAt) {
-            this.entryId = entryId;
-            this.track = track;
-            this.addedByUserId = addedByUserId;
-            this.addedAt = addedAt;
-        }
+    private record RoomState(int ownerUserId, List<Member> members, List<String> recentOps,
+                             String currentEntryId, String queuedNextEntryId, boolean playing,
+                             long positionMs, long effectiveAt, String repeatMode,
+                             long revision, long playlistRevision, long offlineSinceMs) {
     }
 
     private static final class Room {
@@ -153,6 +151,8 @@ public final class ListenTogetherService implements AutoCloseable {
         private long revision;
         private long playlistRevision;
         private Long offlineSinceMs;
+        private long savedPlaylistRevision = -1;
+        private long savedRevision = -1;
         private long endTaskGeneration;
         private ScheduledFuture<?> endTask;
 
@@ -164,40 +164,42 @@ public final class ListenTogetherService implements AutoCloseable {
     }
 
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
-    private final TicketStore ticketStore;
-    private final IntFunction<Optional<Track>> trackResolver;
+    private final Store store;
+    private final Function<List<Integer>, Map<Integer, Track>> trackResolver;
     private final IntFunction<String> nicknameResolver;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final ScheduledExecutorService scheduler;
     private final boolean ownsScheduler;
+    private volatile boolean recoveryPending;
 
     public ListenTogetherService(
-            TicketStore ticketStore,
-            IntFunction<Optional<Track>> trackResolver,
+            Store store,
+            Function<List<Integer>, Map<Integer, Track>> trackResolver,
             IntFunction<String> nicknameResolver,
             ObjectMapper objectMapper
     ) {
-        this(ticketStore, trackResolver, nicknameResolver, objectMapper, Clock.systemUTC(),
+        this(store, trackResolver, nicknameResolver, objectMapper, Clock.systemUTC(),
                 newScheduler(), true);
     }
 
     ListenTogetherService(
-            TicketStore ticketStore,
-            IntFunction<Optional<Track>> trackResolver,
+            Store store,
+            Function<List<Integer>, Map<Integer, Track>> trackResolver,
             IntFunction<String> nicknameResolver,
             ObjectMapper objectMapper,
             Clock clock,
             ScheduledExecutorService scheduler,
             boolean ownsScheduler
     ) {
-        this.ticketStore = ticketStore;
+        this.store = store;
         this.trackResolver = trackResolver;
         this.nicknameResolver = nicknameResolver;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.scheduler = scheduler;
         this.ownsScheduler = ownsScheduler;
+        restoreRooms();
         if (scheduler != null) {
             scheduler.scheduleAtFixedRate(this::purgeIdleRooms, 5, 5, TimeUnit.SECONDS);
         }
@@ -211,8 +213,14 @@ public final class ListenTogetherService implements AutoCloseable {
             String token = randomToken(16);
             Room room = new Room(token, userId, now);
             room.members.put(userId, new Member(userId, nickname, now));
-            if (rooms.putIfAbsent(token, room) == null) {
-                return token;
+            synchronized (room.lock) {
+                if (rooms.putIfAbsent(token, room) == null) {
+                    if (!saveRoomLocked(room)) {
+                        rooms.remove(token, room);
+                        throw new ListenTogetherException(503, "room_unavailable", "listen.service_unavailable");
+                    }
+                    return token;
+                }
             }
         }
         throw new ListenTogetherException(503, "room_unavailable", "listen.service_unavailable");
@@ -225,18 +233,13 @@ public final class ListenTogetherService implements AutoCloseable {
         synchronized (room.lock) {
             checkRoomOpenLocked(room);
             long now = clock.millis();
-            Member existing = room.members.get(userId);
-            if (existing != null) {
-                existing.nickname = nickname;
-                existing.lastSeenAt = now;
-            } else {
-                if (room.members.size() >= MAX_MEMBERS_PER_ROOM) {
-                    throw new ListenTogetherException(409, "room_full", "listen.full");
-                }
-                room.members.put(userId, new Member(userId, nickname, now));
+            if (!room.members.containsKey(userId) && room.members.size() >= MAX_MEMBERS_PER_ROOM) {
+                throw new ListenTogetherException(409, "room_full", "listen.full");
             }
-            transferOwnerIfNeededLocked(room);
             String ticket = issueTicketLocked(room, userId);
+            room.members.put(userId, new Member(userId, nickname, now));
+            transferOwnerIfNeededLocked(room);
+            saveRoomLocked(room);
             return new JoinResult(snapshotLocked(room), ticket);
         }
     }
@@ -253,7 +256,7 @@ public final class ListenTogetherService implements AutoCloseable {
         if (ticket == null || ticket.isBlank() || ticket.length() > 128) {
             throw new ListenTogetherException(401, "invalid_ticket", "listen.ticket.invalid");
         }
-        String value = ticketStore.take(TICKET_PREFIX + ticket);
+        String value = store.take(TICKET_PREFIX + ticket);
         if (value == null || value.isBlank()) {
             throw new ListenTogetherException(401, "invalid_ticket", "listen.ticket.invalid");
         }
@@ -277,7 +280,7 @@ public final class ListenTogetherService implements AutoCloseable {
             requireMember(room, userId);
             room.connections.put(connection.id(), connection);
             room.offlineSinceMs = null;
-            room.members.get(userId).lastSeenAt = clock.millis();
+            saveMemberActivityLocked(room, userId, clock.millis());
             transferOwnerIfNeededLocked(room);
             snapshot = snapshotLocked(room);
             connection.send(toJson(snapshot));
@@ -298,10 +301,7 @@ public final class ListenTogetherService implements AutoCloseable {
             }
             long now = clock.millis();
             markRoomOfflineIfEmptyLocked(room, now);
-            Member member = room.members.get(userId);
-            if (member != null) {
-                member.lastSeenAt = now;
-            }
+            saveMemberActivityLocked(room, userId, now);
             transferOwnerIfNeededLocked(room);
         }
         broadcastRoom(room);
@@ -335,6 +335,9 @@ public final class ListenTogetherService implements AutoCloseable {
             if (room.ownerUserId != userId) {
                 throw new ListenTogetherException(403, "forbidden", "listen.forbidden");
             }
+            if (!store.deleteRoom(token)) {
+                throw new ListenTogetherException(503, "room_unavailable", "listen.service_unavailable");
+            }
             rooms.remove(token, room);
             cancelEndTaskLocked(room);
             Map<String, Object> event = baseEvent(room, "room.closed");
@@ -364,9 +367,7 @@ public final class ListenTogetherService implements AutoCloseable {
             if (trackId <= 0) {
                 throw new ListenTogetherException(400, "bad_track_id", "listen.track.not_found");
             }
-            Track track = trackResolver.apply(trackId)
-                    .orElseThrow(() -> new ListenTogetherException(
-                            404, "track_not_found", "listen.track.not_found"));
+            Track track = resolveTracks(List.of(trackId)).get(trackId);
             synchronized (room.lock) {
                 requireMember(room, userId);
                 beginOperationLocked(room, opId);
@@ -397,9 +398,7 @@ public final class ListenTogetherService implements AutoCloseable {
             if (trackId <= 0) {
                 throw new ListenTogetherException(400, "bad_track_id", "listen.track.not_found");
             }
-            Track track = trackResolver.apply(trackId)
-                    .orElseThrow(() -> new ListenTogetherException(
-                            404, "track_not_found", "listen.track.not_found"));
+            Track track = resolveTracks(List.of(trackId)).get(trackId);
             synchronized (room.lock) {
                 requireMember(room, userId);
                 beginOperationLocked(room, opId);
@@ -429,7 +428,8 @@ public final class ListenTogetherService implements AutoCloseable {
             return;
         }
 
-        if ("playlist.playList".equals(action)) {
+        if ("playlist.playList".equals(action) || "playlist.addTracks".equals(action)) {
+            boolean replace = "playlist.playList".equals(action);
             JsonNode idsNode = command.get("trackIds");
             if (idsNode == null || !idsNode.isArray() || idsNode.isEmpty()) {
                 throw new ListenTogetherException(400, "bad_playlist", "listen.bad_command");
@@ -437,52 +437,58 @@ public final class ListenTogetherService implements AutoCloseable {
             if (idsNode.size() > MAX_PLAYLIST_ITEMS) {
                 throw new ListenTogetherException(409, "playlist_full", "listen.playlist.full");
             }
-            List<Integer> requestedIds = new ArrayList<>();
+            Set<Integer> ids = new LinkedHashSet<>();
             for (JsonNode idNode : idsNode) {
                 int trackId = idNode.asInt(0);
-                if (trackId <= 0) {
+                if (trackId <= 0 || !idNode.canConvertToInt()) {
                     throw new ListenTogetherException(400, "bad_track_id", "listen.track.not_found");
                 }
-                requestedIds.add(trackId);
+                ids.add(trackId);
             }
-            int requestedStart = Math.max(0, Math.min(
-                    command.path("startIndex").asInt(0),
-                    requestedIds.size() - 1));
-            int requestedStartTrackId = requestedIds.get(requestedStart);
-            List<Integer> uniqueIds = new ArrayList<>(new java.util.LinkedHashSet<>(requestedIds));
-            int startIndex = Math.max(0, uniqueIds.indexOf(requestedStartTrackId));
-            List<Track> tracks = new ArrayList<>();
-            for (int trackId : uniqueIds) {
-                tracks.add(trackResolver.apply(trackId)
-                        .orElseThrow(() -> new ListenTogetherException(
-                                404, "track_not_found", "listen.track.not_found")));
+            int start = Math.clamp(command.path("startIndex").asInt(0), 0, idsNode.size() - 1);
+            int startId = idsNode.get(start).asInt();
+            synchronized (room.lock) {
+                requireMember(room, userId);
+                if (room.recentOps.containsKey(opId)) {
+                    throw new ListenTogetherException(409, "duplicate_operation", "listen.duplicate_operation");
+                }
             }
+            Map<Integer, Track> tracks = resolveTracks(List.copyOf(ids));
             synchronized (room.lock) {
                 requireMember(room, userId);
                 beginOperationLocked(room, opId);
-                long now = clock.millis();
-                LinkedHashMap<String, PlaylistItem> replacement = new LinkedHashMap<>();
-                String startEntryId = null;
-                for (int i = 0; i < tracks.size(); i++) {
-                    String entryId = "q_" + randomToken(8);
-                    replacement.put(entryId,
-                            new PlaylistItem(entryId, tracks.get(i), userId, now));
-                    if (i == startIndex) {
-                        startEntryId = entryId;
+                if (replace) {
+                    room.playlist.clear();
+                    room.queuedNextEntryId = null;
+                } else {
+                    room.playlist.values().forEach(item -> ids.remove(item.track.id()));
+                    if (ids.isEmpty()) {
+                        throw new ListenTogetherException(409, "duplicate_track", "listen.duplicate_track");
+                    }
+                    if (room.playlist.size() + ids.size() > MAX_PLAYLIST_ITEMS) {
+                        throw new ListenTogetherException(409, "playlist_full", "listen.playlist.full");
                     }
                 }
-                room.playlist.clear();
-                room.playlist.putAll(replacement);
-                room.queuedNextEntryId = null;
-                room.currentEntryId = startEntryId;
-                room.positionMs = 0;
-                room.playing = true;
-                room.effectiveAt = now;
+                long now = clock.millis();
+                for (int id : ids) {
+                    String entryId = "q_" + randomToken(8);
+                    room.playlist.put(entryId, new PlaylistItem(entryId, tracks.get(id), userId, now));
+                    if (replace ? id == startId : room.currentEntryId == null) {
+                        room.currentEntryId = entryId;
+                        room.positionMs = 0;
+                        room.effectiveAt = now;
+                    }
+                }
                 room.playlistRevision++;
                 room.revision++;
-                scheduleEndLocked(room);
+                if (replace) {
+                    room.playing = true;
+                    scheduleEndLocked(room);
+                }
                 broadcastPlaylistLocked(room, userId);
-                broadcastPlaybackLocked(room, userId);
+                if (replace) {
+                    broadcastPlaybackLocked(room, userId);
+                }
             }
             return;
         }
@@ -492,9 +498,7 @@ public final class ListenTogetherService implements AutoCloseable {
             if (trackId <= 0) {
                 throw new ListenTogetherException(400, "bad_track_id", "listen.track.not_found");
             }
-            Track track = trackResolver.apply(trackId)
-                    .orElseThrow(() -> new ListenTogetherException(
-                            404, "track_not_found", "listen.track.not_found"));
+            Track track = resolveTracks(List.of(trackId)).get(trackId);
             synchronized (room.lock) {
                 requireMember(room, userId);
                 beginOperationLocked(room, opId);
@@ -782,6 +786,14 @@ public final class ListenTogetherService implements AutoCloseable {
         }
     }
 
+    private Map<Integer, Track> resolveTracks(List<Integer> ids) throws ListenTogetherException {
+        Map<Integer, Track> tracks = trackResolver.apply(ids);
+        if (!tracks.keySet().containsAll(ids)) {
+            throw new ListenTogetherException(404, "track_not_found", "listen.track.not_found");
+        }
+        return tracks;
+    }
+
     private static boolean containsTrackLocked(Room room, int trackId) {
         return room.playlist.values().stream()
                 .anyMatch(item -> item.track.id() == trackId);
@@ -832,33 +844,8 @@ public final class ListenTogetherService implements AutoCloseable {
                 return;
             }
             List<String> entries = new ArrayList<>(room.playlist.keySet());
-            if (entries.isEmpty()) {
-                room.currentEntryId = null;
-                room.playing = false;
-                room.positionMs = 0;
-                room.effectiveAt = clock.millis();
-                room.revision++;
-                broadcastPlaybackLocked(room, room.ownerUserId);
-                return;
-            }
-            // 指定的下一首只优先一次，不改变房间播放模式。
-            String nextEntry = takeQueuedNextLocked(room);
-            if (nextEntry == null) {
-                if (MODE_SINGLE_REPEAT.equals(room.repeatMode)) {
-                    nextEntry = room.currentEntryId;
-                } else if (MODE_SHUFFLE.equals(room.repeatMode) && entries.size() > 1) {
-                    int current = entries.indexOf(room.currentEntryId);
-                    int next;
-                    do {
-                        next = ThreadLocalRandom.current().nextInt(entries.size());
-                    } while (next == current);
-                    nextEntry = entries.get(next);
-                } else {
-                    int current = entries.indexOf(room.currentEntryId);
-                    nextEntry = entries.get((current + 1) % entries.size());
-                }
-            }
-            room.currentEntryId = nextEntry;
+            int current = entries.indexOf(room.currentEntryId);
+            room.currentEntryId = entries.get(nextIndexLocked(room, entries, current));
             room.positionMs = 0;
             room.effectiveAt = clock.millis();
             room.revision++;
@@ -866,6 +853,21 @@ public final class ListenTogetherService implements AutoCloseable {
             broadcastPlaylistLocked(room, room.ownerUserId);
             broadcastPlaybackLocked(room, room.ownerUserId);
         }
+    }
+
+    private int nextIndexLocked(Room room, List<String> entries, int current) {
+        String queuedNext = takeQueuedNextLocked(room);
+        if (queuedNext != null) {
+            return entries.indexOf(queuedNext);
+        }
+        if (MODE_SINGLE_REPEAT.equals(room.repeatMode)) {
+            return current;
+        }
+        if (MODE_SHUFFLE.equals(room.repeatMode) && entries.size() > 1) {
+            int offset = ThreadLocalRandom.current().nextInt(1, entries.size());
+            return (current + offset) % entries.size();
+        }
+        return (current + 1) % entries.size();
     }
 
     private void cancelEndTaskLocked(Room room) {
@@ -964,6 +966,7 @@ public final class ListenTogetherService implements AutoCloseable {
             if (rooms.get(room.token) != room) {
                 return;
             }
+            saveRoomLocked(room);
             Map<String, Object> event = baseEvent(room, "room.updated");
             event.put("members", membersLocked(room));
             broadcast(room, event);
@@ -971,6 +974,12 @@ public final class ListenTogetherService implements AutoCloseable {
     }
 
     private void broadcastPlaylistLocked(Room room, int actorUserId) {
+        if (room.savedRevision != room.revision) {
+            saveRoomLocked(room);
+        }
+        if (room.connections.isEmpty()) {
+            return;
+        }
         Map<String, Object> event = baseEvent(room, "playlist.updated");
         event.put("playlist", playlistLocked(room));
         event.put("actor", actor(room, actorUserId));
@@ -978,6 +987,12 @@ public final class ListenTogetherService implements AutoCloseable {
     }
 
     private void broadcastPlaybackLocked(Room room, int actorUserId) {
+        if (room.savedRevision != room.revision) {
+            saveRoomLocked(room);
+        }
+        if (room.connections.isEmpty()) {
+            return;
+        }
         Map<String, Object> event = baseEvent(room, "playback.updated");
         long now = clock.millis();
         event.put("serverTime", now);
@@ -1013,7 +1028,7 @@ public final class ListenTogetherService implements AutoCloseable {
     private String issueTicketLocked(Room room, int userId) throws ListenTogetherException {
         for (int attempt = 0; attempt < WS_TICKET_ATTEMPTS; attempt++) {
             String ticket = randomToken(24);
-            if (ticketStore.putIfAbsent(
+            if (store.putIfAbsent(
                     TICKET_PREFIX + ticket,
                     room.token + ":" + userId,
                     WS_TICKET_TTL_SECONDS)) {
@@ -1028,6 +1043,9 @@ public final class ListenTogetherService implements AutoCloseable {
             throw new ListenTogetherException(404, "room_not_found", "listen.not_found");
         }
         Room room = rooms.get(token);
+        if (room == null && recoveryPending) {
+            throw new ListenTogetherException(503, "room_unavailable", "listen.service_unavailable");
+        }
         if (room == null) {
             throw new ListenTogetherException(404, "room_not_found", "listen.not_found");
         }
@@ -1090,7 +1108,141 @@ public final class ListenTogetherService implements AutoCloseable {
         }
     }
 
+    private static void saveMemberActivityLocked(Room room, int userId, long now) {
+        room.members.computeIfPresent(userId, (id, member) -> new Member(id, member.nickname, now));
+    }
+
+    /** 在线时用最近一次存活时间作为异常退出的断线时间，离线后不再顺延。 */
+    private boolean saveRoomLocked(Room room) {
+        long now = clock.millis();
+        long offlineSince = room.offlineSinceMs == null ? now : room.offlineSinceMs;
+        long expiresAt = offlineSince + ROOM_OFFLINE_RETENTION_MS;
+        room.connections.values().forEach(client -> saveMemberActivityLocked(room, client.userId(), now));
+        RoomState state = new RoomState(room.ownerUserId, List.copyOf(room.members.values()),
+                List.copyOf(room.recentOps.keySet()), room.currentEntryId, room.queuedNextEntryId,
+                room.playing, positionAtLocked(room, now), now, room.repeatMode,
+                room.revision, room.playlistRevision, offlineSince);
+        try {
+            String json = objectMapper.writeValueAsString(state);
+            String items = room.savedPlaylistRevision == room.playlistRevision
+                    ? null : objectMapper.writeValueAsString(room.playlist.values());
+            if (!store.saveRoom(room.token, json, items, expiresAt)) {
+                // 键被淘汰或 Redis 刚恢复，重新写入完整列表。
+                if (items != null || !store.saveRoom(room.token, json,
+                        objectMapper.writeValueAsString(room.playlist.values()), expiresAt)) {
+                    throw new IllegalStateException("房间列表写入失败");
+                }
+            }
+            room.savedPlaylistRevision = room.playlistRevision;
+            room.savedRevision = room.revision;
+            return true;
+        } catch (Exception e) {
+            room.savedRevision = -1;
+            logger.warn("保存一起听房间失败，将重试: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private void restoreRooms() {
+        try {
+            for (String token : store.roomTokens()) {
+                if (rooms.containsKey(token)) {
+                    continue;
+                }
+                StoredRoom saved = store.readRoom(token);
+                if (saved == null) {
+                    continue;
+                }
+                try {
+                    restoreRoom(token, saved);
+                } catch (JsonProcessingException | RuntimeException e) {
+                    logger.warn("跳过损坏的一起听房间快照: {}", e.getClass().getSimpleName());
+                }
+            }
+            recoveryPending = false;
+        } catch (RuntimeException e) {
+            recoveryPending = true;
+            logger.warn("恢复一起听房间失败，将重试: {}", e.getMessage());
+        }
+    }
+
+    private void restoreRoom(String token, StoredRoom saved) throws JsonProcessingException {
+        RoomState state = objectMapper.readValue(saved.state, RoomState.class);
+        long now = clock.millis();
+        if (now - state.offlineSinceMs >= ROOM_OFFLINE_RETENTION_MS) {
+            return;
+        }
+        Room room = new Room(token, state.ownerUserId, state.offlineSinceMs);
+        for (Member member : state.members) {
+            if (now - member.lastSeenAt < MEMBER_DISCONNECT_GRACE_MS) {
+                room.members.put(member.userId, member);
+            }
+        }
+        transferOwnerIfNeededLocked(room);
+        for (PlaylistItem item : objectMapper.readValue(saved.playlist, PlaylistItem[].class)) {
+            if (item.entryId == null || item.track == null || room.playlist.containsKey(item.entryId)) {
+                throw new IllegalArgumentException("房间列表条目无效");
+            }
+            room.playlist.put(item.entryId, item);
+        }
+        if (room.playlist.size() > MAX_PLAYLIST_ITEMS || !REPEAT_MODES.contains(state.repeatMode)
+                || (state.currentEntryId == null ? !room.playlist.isEmpty() || state.playing
+                        : !room.playlist.containsKey(state.currentEntryId))) {
+            throw new IllegalArgumentException("房间播放状态无效");
+        }
+        state.recentOps.forEach(op -> room.recentOps.put(op, true));
+        room.currentEntryId = state.currentEntryId;
+        room.queuedNextEntryId = state.queuedNextEntryId;
+        room.playing = state.playing;
+        room.positionMs = state.positionMs;
+        room.effectiveAt = state.effectiveAt;
+        room.repeatMode = state.repeatMode;
+        room.revision = state.revision;
+        room.savedRevision = state.revision;
+        room.playlistRevision = state.playlistRevision;
+        room.savedPlaylistRevision = state.playlistRevision;
+        synchronized (room.lock) {
+            catchUpPlaybackLocked(room, now);
+            if (rooms.putIfAbsent(token, room) == null) {
+                if (room.revision != room.savedRevision) {
+                    saveRoomLocked(room);
+                }
+                scheduleEndLocked(room);
+            }
+        }
+    }
+
+    /** 按原播放锚点补齐停机期间经过的曲终，暂停的房间保持原进度。 */
+    private void catchUpPlaybackLocked(Room room, long now) {
+        if (!room.playing) {
+            return;
+        }
+        long duration = currentDurationMsLocked(room);
+        if (room.positionMs < 0 || (duration > 0 && room.positionMs > duration)
+                || room.effectiveAt < room.offlineSinceMs) {
+            throw new IllegalArgumentException("房间播放进度无效");
+        }
+        long elapsed = room.positionMs + Math.max(0, now - room.effectiveAt);
+        if (duration <= 0 || elapsed < duration) {
+            return;
+        }
+        List<String> entries = new ArrayList<>(room.playlist.keySet());
+        int current = entries.indexOf(room.currentEntryId);
+        while (duration > 0 && elapsed >= duration) {
+            elapsed -= duration;
+            current = nextIndexLocked(room, entries, current);
+            room.currentEntryId = entries.get(current);
+            room.revision++;
+            duration = currentDurationMsLocked(room);
+        }
+        room.positionMs = elapsed;
+        room.effectiveAt = now;
+    }
+
     private void purgeIdleRooms() {
+        if (recoveryPending) {
+            restoreRooms();
+        }
         for (Room room : List.copyOf(rooms.values())) {
             boolean changed = false;
             synchronized (room.lock) {
@@ -1112,6 +1264,8 @@ public final class ListenTogetherService implements AutoCloseable {
                 }
                 if (changed) {
                     transferOwnerIfNeededLocked(room);
+                } else if (!online.isEmpty() || room.savedRevision != room.revision) {
+                    saveRoomLocked(room);
                 }
             }
             if (changed) {
@@ -1147,6 +1301,15 @@ public final class ListenTogetherService implements AutoCloseable {
     public void close() {
         if (scheduler != null && ownsScheduler) {
             scheduler.shutdownNow();
+        }
+        for (Room room : rooms.values()) {
+            synchronized (room.lock) {
+                cancelEndTaskLocked(room);
+                if (rooms.remove(room.token, room)
+                        && (!room.connections.isEmpty() || room.savedRevision != room.revision)) {
+                    saveRoomLocked(room);
+                }
+            }
         }
     }
 }

@@ -10,7 +10,8 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RunnableScheduledFuture;
 import java.util.concurrent.ScheduledFuture;
@@ -54,8 +55,40 @@ class ListenTogetherServiceTest {
         }
     }
 
-    private static final class MemoryTickets implements ListenTogetherService.TicketStore {
+    private static final class MemoryStore implements ListenTogetherService.Store {
         private final Map<String, String> values = new ConcurrentHashMap<>();
+        private final Map<String, ListenTogetherService.StoredRoom> saved = new ConcurrentHashMap<>();
+
+        private boolean available = true;
+
+        @Override
+        public Set<String> roomTokens() {
+            if (!available) {
+                throw new IllegalStateException("暂不可用");
+            }
+            return saved.keySet();
+        }
+
+        @Override
+        public ListenTogetherService.StoredRoom readRoom(String token) {
+            return saved.get(token);
+        }
+
+        @Override
+        public boolean saveRoom(String token, String state, String playlist, long expiresAt) {
+            if (playlist == null && !saved.containsKey(token)) {
+                return false;
+            }
+            saved.put(token, new ListenTogetherService.StoredRoom(state,
+                    playlist == null ? saved.get(token).playlist() : playlist));
+            return true;
+        }
+
+        @Override
+        public boolean deleteRoom(String token) {
+            saved.remove(token);
+            return true;
+        }
 
         @Override
         public boolean putIfAbsent(String key, String value, int ttlSeconds) {
@@ -130,21 +163,21 @@ class ListenTogetherServiceTest {
         }
     }
 
-    private static ListenTogetherService newService(MemoryTickets tickets) {
+    private static ListenTogetherService newService(MemoryStore tickets) {
         return newService(tickets, CLOCK);
     }
 
-    private static ListenTogetherService newService(MemoryTickets tickets, Clock clock) {
+    private static ListenTogetherService newService(MemoryStore tickets, Clock clock) {
         return newService(tickets, clock, null);
     }
 
     private static ListenTogetherService newService(
-            MemoryTickets tickets, Clock clock, ManualScheduler scheduler) {
+            MemoryStore tickets, Clock clock, ManualScheduler scheduler) {
         ObjectMapper mapper = new ObjectMapper();
         return new ListenTogetherService(
                 tickets,
-                id -> Optional.of(new ListenTogetherService.Track(
-                        id, "Track " + id, "Artist", "Album", 180, "hq")),
+                ids -> ids.stream().collect(Collectors.toMap(id -> id, id -> new ListenTogetherService.Track(
+                        id, "Track " + id, "Artist", "Album", 180, "hq"))),
                 id -> "用户" + id,
                 mapper,
                 clock,
@@ -154,7 +187,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void roomIsEmptyAndCapsAtTenUniqueUsers() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         ListenTogetherService.JoinResult first = service.joinRoom(token, 1);
         assertTrue(((List<?>) first.snapshot().get("members")).size() == 1);
@@ -175,7 +208,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void anyMemberCanAddAndControlPlayback() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         service.joinRoom(token, 2);
 
@@ -202,7 +235,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void removingCurrentItemAdvancesToTheNextItem() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         ObjectMapper mapper = new ObjectMapper();
         service.handleControl(token, 1, mapper.readTree("""
@@ -228,7 +261,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void websocketTicketIsConsumedOnce() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         String ticket = service.joinRoom(token, 1).ticket();
 
@@ -245,7 +278,7 @@ class ListenTogetherServiceTest {
     @Test
     void snapshotAnchorDoesNotDoubleCountElapsedTime() throws Exception {
         MutableClock clock = new MutableClock(Instant.parse("2026-11-14T00:00:00Z"));
-        ListenTogetherService service = newService(new MemoryTickets(), clock);
+        ListenTogetherService service = newService(new MemoryStore(), clock);
         String token = service.createRoom(1);
         ObjectMapper mapper = new ObjectMapper();
         service.handleControl(token, 1, mapper.readTree("""
@@ -268,7 +301,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void roomScopedPlayListAndPlayNextStayServerAuthoritative() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         ObjectMapper mapper = new ObjectMapper();
 
@@ -304,7 +337,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void sameTrackCannotBeAddedTwiceAndPlayListIsDeduplicated() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         ObjectMapper mapper = new ObjectMapper();
 
@@ -333,7 +366,7 @@ class ListenTogetherServiceTest {
     @Test
     void playNextMovesExistingTrackAndPreservesCurrentPlayback() throws Exception {
         MutableClock clock = new MutableClock(CLOCK.instant());
-        ListenTogetherService service = newService(new MemoryTickets(), clock);
+        ListenTogetherService service = newService(new MemoryStore(), clock);
         String token = service.createRoom(1);
         service.joinRoom(token, 2);
         ObjectMapper mapper = new ObjectMapper();
@@ -360,7 +393,7 @@ class ListenTogetherServiceTest {
     void queuedNextTakesPriorityAtTrackEndWithoutChangingRepeatMode() throws Exception {
         MutableClock clock = new MutableClock(CLOCK.instant());
         try (ManualScheduler scheduler = new ManualScheduler();
-             ListenTogetherService service = newService(new MemoryTickets(), clock, scheduler)) {
+             ListenTogetherService service = newService(new MemoryStore(), clock, scheduler)) {
             String token = service.createRoom(1);
             ObjectMapper mapper = new ObjectMapper();
             service.handleControl(token, 1, mapper.readTree("""
@@ -392,7 +425,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void manualNextConsumesQueuedReplayOfCurrentTrackOnlyOnce() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         ObjectMapper mapper = new ObjectMapper();
         service.handleControl(token, 1, mapper.readTree("""
@@ -420,7 +453,7 @@ class ListenTogetherServiceTest {
     void lastSocketDisconnectionKeepsQueueAfterOfflineMembersArePurged() throws Exception {
         MutableClock clock = new MutableClock(CLOCK.instant());
         try (ManualScheduler scheduler = new ManualScheduler();
-             ListenTogetherService service = newService(new MemoryTickets(), clock, scheduler)) {
+             ListenTogetherService service = newService(new MemoryStore(), clock, scheduler)) {
             String token = service.createRoom(1);
             service.joinRoom(token, 2);
             service.attach(token, 1, new Client("owner", 1));
@@ -451,7 +484,7 @@ class ListenTogetherServiceTest {
     @Test
     void joiningWithoutOpeningSocketDoesNotExtendOfflineDeadline() throws Exception {
         MutableClock clock = new MutableClock(CLOCK.instant());
-        ListenTogetherService service = newService(new MemoryTickets(), clock);
+        ListenTogetherService service = newService(new MemoryStore(), clock);
         String token = service.createRoom(1);
         service.attach(token, 1, new Client("owner", 1));
         service.detach(token, 1, "owner");
@@ -466,7 +499,7 @@ class ListenTogetherServiceTest {
 
     @Test
     void lastExplicitLeaveKeepsRoomButOwnerClosingDestroysIt() throws Exception {
-        ListenTogetherService service = newService(new MemoryTickets());
+        ListenTogetherService service = newService(new MemoryStore());
         String token = service.createRoom(1);
         service.attach(token, 1, new Client("owner", 1));
         service.leaveRoom(token, 1);
@@ -476,6 +509,179 @@ class ListenTogetherServiceTest {
         var closed = assertThrows(ListenTogetherService.ListenTogetherException.class,
                 () -> service.joinRoom(token, 1));
         assertEquals(404, closed.status());
+    }
+
+    @Test
+    void fullPlaylistSurvivesRestartAndRejectsOnlyNewEntries() throws Exception {
+        MemoryStore store = new MemoryStore();
+        ObjectMapper mapper = new ObjectMapper();
+        var command = mapper.createObjectNode().put("action", "playlist.playList")
+                .put("opId", "bulk").put("startIndex", 65_534);
+        var ids = command.putArray("trackIds");
+        for (int i = 1; i <= 65_535; i++) {
+            ids.add(i);
+        }
+        String token;
+        try (var service = newService(store)) {
+            token = service.createRoom(1);
+            service.handleControl(token, 1, command);
+            ids.add(65_536);
+            command.put("opId", "overflow");
+            assertEquals("playlist_full", assertThrows(ListenTogetherService.ListenTogetherException.class,
+                    () -> service.handleControl(token, 1, command)).code());
+        }
+        try (var service = newService(store)) {
+            var snapshot = mapper.valueToTree(service.currentSnapshot(token, 1));
+            var items = snapshot.at("/playlist/items");
+            assertEquals(65_535, items.size());
+            assertEquals(items.get(65_534).get("entryId"), snapshot.at("/playback/currentEntryId"));
+            for (String action : List.of("playlist.add", "playlist.addNext", "playback.playTrack", "playlist.addTracks")) {
+                var add = mapper.createObjectNode().put("action", action).put("opId", action).put("trackId", 65_536);
+                add.putArray("trackIds").add(65_536);
+                assertEquals("playlist_full", assertThrows(ListenTogetherService.ListenTogetherException.class,
+                        () -> service.handleControl(token, 1, add)).code());
+            }
+            service.handleControl(token, 1, mapper.readTree("""
+                    {"action":"playback.playTrack","opId":"existing","trackId":1}
+                    """));
+        }
+    }
+
+    @Test
+    void restartRestoresAllLiveRoomsWithoutExtendingTheirDeadline() throws Exception {
+        MutableClock clock = new MutableClock(CLOCK.instant());
+        MemoryStore store = new MemoryStore();
+        String empty;
+        String closed;
+        String active;
+        try (var service = newService(store, clock)) {
+            empty = service.createRoom(1);
+            closed = service.createRoom(1);
+            service.closeRoom(closed, 1);
+            active = service.createRoom(2);
+            service.attach(active, 2, new Client("old", 2));
+            clock.advanceSeconds(1700);
+        }
+        store.saved.put("broken", new ListenTogetherService.StoredRoom("{", "[]"));
+        try (var service = newService(store, clock)) {
+            assertNotNull(service.joinRoom(empty, 3).ticket());
+            assertThrows(ListenTogetherService.ListenTogetherException.class, () -> service.joinRoom(closed, 1));
+            var snapshot = new ObjectMapper().valueToTree(service.currentSnapshot(active, 2));
+            assertEquals(false, snapshot.at("/members/0/online").asBoolean());
+            assertEquals(2, snapshot.get("ownerUserId").asInt());
+        }
+        clock.advanceSeconds(100);
+        try (var service = newService(store, clock)) {
+            assertThrows(ListenTogetherService.ListenTogetherException.class, () -> service.joinRoom(empty, 1));
+            assertNotNull(service.joinRoom(active, 4).ticket());
+            clock.advanceSeconds(1700);
+            assertThrows(ListenTogetherService.ListenTogetherException.class, () -> service.joinRoom(active, 4));
+        }
+    }
+
+    @Test
+    void crashRecoveryPreservesPausedQueueAndPendingNext() throws Exception {
+        MutableClock clock = new MutableClock(CLOCK.instant());
+        MemoryStore store = new MemoryStore();
+        ObjectMapper mapper = new ObjectMapper();
+        var service = newService(store, clock);
+        String token = service.createRoom(1);
+        service.attach(token, 1, new Client("old", 1));
+        service.handleControl(token, 1, mapper.readTree("""
+                {"action":"playlist.playList","opId":"list","trackIds":[1,2,3],"startIndex":1}
+                """));
+        clock.advanceSeconds(12);
+        service.handleControl(token, 1, mapper.readTree("""
+                {"action":"playback.pause","opId":"pause"}
+                """));
+        service.handleControl(token, 1, mapper.readTree("""
+                {"action":"playlist.mode","opId":"mode","mode":"single_repeat"}
+                """));
+        service.handleControl(token, 1, mapper.readTree("""
+                {"action":"playlist.addNext","opId":"next","trackId":2}
+                """));
+        var append = mapper.readTree("""
+                {"action":"playlist.addTracks","opId":"append","trackIds":[2,4,4,5]}
+                """);
+        service.handleControl(token, 1, append);
+        var original = mapper.valueToTree(service.currentSnapshot(token, 1));
+        assertEquals(5, original.at("/playlist/items").size());
+        clock.advanceSeconds(300);
+        try (var restored = newService(store, clock)) {
+            var snapshot = mapper.valueToTree(restored.joinRoom(token, 1).snapshot());
+            assertEquals(original.get("playlist"), snapshot.get("playlist"));
+            assertEquals(original.get("revision"), snapshot.get("revision"));
+            assertEquals(false, snapshot.at("/playback/playing").asBoolean());
+            assertEquals(12_000, snapshot.at("/playback/positionMs").asInt());
+            assertEquals("duplicate_operation", assertThrows(ListenTogetherService.ListenTogetherException.class,
+                    () -> restored.handleControl(token, 1, append)).code());
+            restored.handleControl(token, 1, mapper.readTree("""
+                    {"action":"playback.next","opId":"step"}
+                    """));
+            assertEquals(original.at("/playback/currentEntryId"),
+                    mapper.valueToTree(restored.currentSnapshot(token, 1)).at("/playback/currentEntryId"));
+        }
+    }
+
+    @Test
+    void startupRetriesAfterTemporaryStoreFailure() throws Exception {
+        MemoryStore store = new MemoryStore();
+        String token;
+        try (var service = newService(store)) {
+            token = service.createRoom(1);
+        }
+        store.available = false;
+        try (var scheduler = new ManualScheduler(); var restored = newService(store, CLOCK, scheduler)) {
+            assertEquals(503, assertThrows(ListenTogetherService.ListenTogetherException.class,
+                    () -> restored.joinRoom(token, 1)).status());
+            store.available = true;
+            scheduler.purgeRooms();
+            assertNotNull(restored.joinRoom(token, 1).ticket());
+            assertEquals(404, assertThrows(ListenTogetherService.ListenTogetherException.class,
+                    () -> restored.joinRoom("missing", 1)).status());
+        }
+    }
+
+    @Test
+    void onlineHeartbeatSurvivesEvictionWithoutRefreshingOfflineRooms() throws Exception {
+        MemoryStore store = new MemoryStore();
+        MutableClock clock = new MutableClock(CLOCK.instant());
+        try (var scheduler = new ManualScheduler(); var service = newService(store, clock, scheduler)) {
+            String token = service.createRoom(1);
+            service.attach(token, 1, new Client("client", 1));
+            service.handleControl(token, 1, new ObjectMapper().readTree("""
+                    {"action":"playlist.add","opId":"one","trackId":1}
+                    """));
+            store.saved.clear();
+            clock.advanceSeconds(2000);
+            scheduler.purgeRooms();
+            try (var restored = newService(store, clock)) {
+                assertEquals(1, playlistEntryIds(restored, token).size());
+            }
+        }
+    }
+
+    @Test
+    void restartCatchesUpAndSchedulesNextTrack() throws Exception {
+        MutableClock clock = new MutableClock(CLOCK.instant());
+        MemoryStore store = new MemoryStore();
+        String token;
+        try (var service = newService(store, clock)) {
+            token = service.createRoom(1);
+            service.handleControl(token, 1, new ObjectMapper().readTree("""
+                    {"action":"playlist.playList","opId":"play","trackIds":[1,2,3]}
+                    """));
+        }
+        clock.advanceSeconds(365);
+        try (var scheduler = new ManualScheduler(); var restored = newService(store, clock, scheduler)) {
+            var snapshot = new ObjectMapper().valueToTree(restored.joinRoom(token, 1).snapshot());
+            assertEquals(snapshot.at("/playlist/items/2/entryId"), snapshot.at("/playback/currentEntryId"));
+            assertEquals(5000, snapshot.at("/playback/positionMs").asInt());
+            restored.attach(token, 1, new Client("new", 1));
+            scheduler.finishTrack(clock);
+            assertEquals(snapshot.at("/playlist/items/0/entryId"),
+                    new ObjectMapper().valueToTree(restored.currentSnapshot(token, 1)).at("/playback/currentEntryId"));
+        }
     }
 
     private static List<String> playlistEntryIds(ListenTogetherService service, String token) throws Exception {

@@ -1,13 +1,17 @@
 package com.neko.music.util;
 
 import com.neko.music.Main;
+import com.neko.music.service.ListenTogetherService.Track;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.util.Optional;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 音乐行查询辅助。
@@ -50,27 +54,36 @@ public final class MusicLookup {
         }
     }
 
-    /** 一起听临时歌单需要的轻量曲目信息；不存在或查询失败时返回空。 */
-    public static Optional<com.neko.music.service.ListenTogetherService.Track> findListenTrack(int musicId) {
-        String sql = "SELECT id, title, artist, album, duration, max_quality FROM music WHERE id = ?";
-        try (Connection conn = Main.getDatabaseManager().getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, musicId);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (!rs.next()) {
-                    return Optional.empty();
+    /** 一起听批量查询复用同一连接，结果由调用方按请求顺序组装。 */
+    public static Map<Integer, Track> findListenTracks(List<Integer> ids) {
+        Map<Integer, Track> tracks = new HashMap<>();
+        int batchSize = 1000;
+        try (Connection conn = Main.getDatabaseManager().getConnection()) {
+            for (int offset = 0; offset < ids.size(); offset += batchSize) {
+                List<Integer> batch = ids.subList(offset, Math.min(offset + batchSize, ids.size()));
+                String params = String.join(",", Collections.nCopies(batch.size(), "?"));
+                String sql = "SELECT id, title, artist, album, duration, max_quality FROM music WHERE id IN ("
+                        + params + ")";
+                try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                    for (int i = 0; i < batch.size(); i++) {
+                        stmt.setInt(i + 1, batch.get(i));
+                    }
+                    try (ResultSet rs = stmt.executeQuery()) {
+                        while (rs.next()) {
+                            int id = rs.getInt("id");
+                            tracks.put(id, new Track(id,
+                                    rs.getString("title") == null ? "" : rs.getString("title"),
+                                    rs.getString("artist") == null ? "" : rs.getString("artist"),
+                                    rs.getString("album") == null ? "" : rs.getString("album"),
+                                    Math.max(0, rs.getInt("duration")), rs.getString("max_quality")));
+                        }
+                    }
                 }
-                return Optional.of(new com.neko.music.service.ListenTogetherService.Track(
-                        rs.getInt("id"),
-                        rs.getString("title") == null ? "" : rs.getString("title"),
-                        rs.getString("artist") == null ? "" : rs.getString("artist"),
-                        rs.getString("album") == null ? "" : rs.getString("album"),
-                        Math.max(0, rs.getInt("duration")),
-                        rs.getString("max_quality")));
             }
+            return tracks;
         } catch (Exception e) {
-            logger.error("查询一起听曲目信息失败，音乐ID: {}", musicId, e);
-            return Optional.empty();
+            logger.error("查询一起听曲目信息失败，曲目数: {}", ids.size(), e);
+            return Map.of();
         }
     }
 }

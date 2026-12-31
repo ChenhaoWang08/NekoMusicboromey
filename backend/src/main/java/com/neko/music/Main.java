@@ -228,18 +228,8 @@ public class Main {
                 databaseManager, nekoAuthAccountService, nicknameResolver, sharedWebSessionService);
         adminAccessService = new AdminAccessService(userAuthService);
         listenTogetherService = new ListenTogetherService(
-                new ListenTogetherService.TicketStore() {
-                    @Override
-                    public boolean putIfAbsent(String key, String value, int ttlSeconds) {
-                        return redisService.setIfAbsentWithExpiry(key, value, ttlSeconds);
-                    }
-
-                    @Override
-                    public String take(String key) {
-                        return redisService.getDel(key);
-                    }
-                },
-                MusicLookup::findListenTrack,
+                new RedisListenTogetherStore(redisService),
+                MusicLookup::findListenTracks,
                 userId -> nicknameResolver.resolveByLocalUserId(userId, "听众"),
                 objectMapper);
         Runtime.getRuntime().addShutdownHook(

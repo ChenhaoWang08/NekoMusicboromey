@@ -33,7 +33,8 @@ public final class ListenTogetherWebSocketEndpoint {
 
     public static final String PATH = "/api/listen/ws";
     private static final Logger logger = LoggerFactory.getLogger(ListenTogetherWebSocketEndpoint.class);
-    private static final int MAX_TEXT_BYTES = 8 * 1024;
+    // 65535 个十位曲目 ID、分隔符和控制字段需放在同一条消息中。
+    private static final int MAX_TEXT_BYTES = 1024 * 1024;
 
     private String roomToken;
     private int userId;

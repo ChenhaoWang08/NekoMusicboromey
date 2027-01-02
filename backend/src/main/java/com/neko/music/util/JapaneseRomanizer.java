@@ -148,7 +148,7 @@ public final class JapaneseRomanizer {
                     line.translation(),
                     romanization,
                     line.background(),
-                    line.words()
+                    line.words(), line.agent(), line.agentType(), line.duet()
             ));
         }
         return NekoLyrics.document(lines);

@@ -1,4 +1,4 @@
-import { parseLyricsPayload } from '@/utils/lyrics.js'
+import { parseLyricsPayload, vocalPart } from '@/utils/lyrics.js'
 import { isTimingText } from '@/utils/timingUnits.js'
 
 export function toReportLines(music) {
@@ -26,6 +26,7 @@ export function toReportLines(music) {
       text: line.text || '',
       translation: line.translation || '',
       romanization: line.romanization || '',
+      ...vocalPart(line),
       words,
     }
   })
@@ -118,7 +119,7 @@ export function buildNekoDocument(lines) {
       text: typeof line.text === 'string' ? line.text.trim() : '',
       translation: blankToNull(line.translation),
       romanization: blankToNull(line.romanization),
-      background: false,
+      ...vocalPart(line),
       words: words.filter((word) => typeof word.text === 'string' && word.text.length > 0),
     })
   }

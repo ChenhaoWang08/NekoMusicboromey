@@ -94,7 +94,7 @@ const lyricLines = computed(() =>
       startTime,
       endTime,
       isBG: !!line.background,
-      isDuet: false,
+      isDuet: !!line.duet,
     }
   })
 )

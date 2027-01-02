@@ -150,8 +150,13 @@ public final class LyricsFileValidator {
                     || !validOptionalText(line, "romanization")) {
                 return ValidationResult.fail(prefix + "的 translation / romanization 必须是字符串或 null");
             }
-            if (line.has("background") && !line.get("background").isBoolean()) {
-                return ValidationResult.fail(prefix + "的 background 必须是布尔值");
+            if (!validOptionalText(line, "agent") || !validOptionalText(line, "agentType")) {
+                return ValidationResult.fail(prefix + "的 agent / agentType 必须是字符串或 null");
+            }
+            for (String key : new String[]{"background", "duet"}) {
+                if (line.has(key) && !line.get(key).isBoolean()) {
+                    return ValidationResult.fail(prefix + "的 " + key + " 必须是布尔值");
+                }
             }
 
             String timingError = validateTiming(line, "startMs", "endMs", prefix);

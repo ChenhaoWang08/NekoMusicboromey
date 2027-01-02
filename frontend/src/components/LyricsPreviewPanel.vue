@@ -73,6 +73,7 @@
 </template>
 
 <script setup>
+import { vocalPart } from '@/utils/lyrics.js'
 import { computed, ref, watch } from 'vue'
 import NIcon from '@/icons/NIcon.vue'
 import LyricsWall from '@/components/LyricsWall.vue'
@@ -122,6 +123,7 @@ const amllLines = computed(() => props.lines.map((line, index) => {
     text: typeof line.text === 'string' ? line.text : '',
     translation: typeof line.translation === 'string' ? line.translation : '',
     romanization: typeof line.romanization === 'string' ? line.romanization : '',
+    ...vocalPart(line),
     words,
   }
 }))

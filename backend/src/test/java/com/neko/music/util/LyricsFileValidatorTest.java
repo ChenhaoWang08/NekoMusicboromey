@@ -24,6 +24,9 @@ class LyricsFileValidatorTest {
                       "translation": "Hello",
                       "romanization": null,
                       "background": false,
+                      "agent": "voice2",
+                      "agentType": "person",
+                      "duet": true,
                       "words": [
                         { "startMs": 1000, "endMs": 1500, "text": "你" },
                         { "startMs": 1500, "endMs": 2500, "text": "好" }
@@ -40,6 +43,12 @@ class LyricsFileValidatorTest {
         NekoLyrics.Document document = NekoLyrics.deserialize(result.getNormalizedContent()).orElseThrow();
         assertEquals(2, document.lines().getFirst().words().size());
         assertEquals("Hello", document.lines().getFirst().translation());
+        var line = JapaneseRomanizer.enforceRomanization(document).lines().getFirst();
+        assertEquals("voice2", line.agent());
+        assertEquals("person", line.agentType());
+        assertTrue(line.duet());
+        assertFalse(validate("lyrics.neko", content.replace("true", "1")).isValid());
+        assertFalse(validate("lyrics.neko", content.replace("\"voice2\"", "42")).isValid());
     }
 
     @Test

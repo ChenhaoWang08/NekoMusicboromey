@@ -212,6 +212,7 @@
 </template>
 
 <script setup>
+import { vocalPart } from '@/utils/lyrics.js'
 import { requestDeadline } from '@/utils/requestDeadline.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -355,6 +356,7 @@ function restoreDraft() {
       text: String(line.text || ''),
       translation: String(line.translation || ''),
       romanization: String(line.romanization || ''),
+      ...vocalPart(line),
       words: Array.isArray(line.words)
         ? line.words.map((word) => ({
             text: String(word.text || ''),
@@ -395,6 +397,7 @@ function saveDraft() {
         text: typeof line.text === 'string' ? line.text : '',
         translation: typeof line.translation === 'string' ? line.translation : '',
         romanization: typeof line.romanization === 'string' ? line.romanization : '',
+        ...vocalPart(line),
         words: Array.isArray(line.words)
           ? line.words
               .filter((word) => word && typeof word === 'object' && typeof word.text === 'string')

@@ -36,6 +36,16 @@ export function parseLrcLyrics(lrcText) {
   return parsed
 }
 
+/** 播放、预览、纠错和草稿共用相同的分角色字段。 */
+export function vocalPart(line) {
+  return {
+    background: line?.background === true,
+    duet: line?.duet === true,
+    agent: typeof line?.agent === 'string' ? line.agent : null,
+    agentType: typeof line?.agentType === 'string' ? line.agentType : null,
+  }
+}
+
 function fromRich(rich) {
   const lines = Array.isArray(rich?.lines) ? rich.lines : []
   return lines
@@ -46,7 +56,7 @@ function fromRich(rich) {
       text: typeof line.text === 'string' ? line.text : '',
       translation: typeof line.translation === 'string' ? line.translation : '',
       romanization: typeof line.romanization === 'string' ? line.romanization : '',
-      background: !!line.background,
+      ...vocalPart(line),
       words: Array.isArray(line.words)
         ? line.words
             .filter((word) => word && Number.isFinite(Number(word.startMs)))

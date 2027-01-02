@@ -50,8 +50,17 @@ public final class NekoLyrics {
             String translation,
             String romanization,
             boolean background,
-            List<Word> words
+            List<Word> words,
+            String agent,
+            String agentType,
+            boolean duet
     ) {
+        /** 没有演唱者标注的普通歌词行。 */
+        public Line(long startMs, long endMs, String text, String translation,
+                    String romanization, boolean background, List<Word> words) {
+            this(startMs, endMs, text, translation, romanization, background, words, null, null, false);
+        }
+
         public Line {
             text = text == null ? "" : text;
             endMs = Math.max(startMs, endMs);
@@ -90,8 +99,7 @@ public final class NekoLyrics {
             return new Document(VERSION, List.of());
         }
         List<Line> sorted = new ArrayList<>(filtered);
-        sorted.sort(Comparator.comparingLong(Line::startMs)
-                .thenComparingLong(Line::endMs));
+        sorted.sort(Comparator.comparingLong(Line::startMs));
         List<Line> normalized = new ArrayList<>(sorted.size());
         for (int i = 0; i < sorted.size(); i++) {
             Line line = sorted.get(i);
@@ -107,7 +115,8 @@ public final class NekoLyrics {
                     optionalText(line.translation()),
                     optionalText(line.romanization()),
                     line.background(),
-                    normalizeWords(line.words(), end)
+                    normalizeWords(line.words(), end),
+                    line.agent(), line.agentType(), line.duet()
             ));
         }
         return new Document(VERSION, normalized);
@@ -194,7 +203,8 @@ public final class NekoLyrics {
                         unescapeTranslation(translation.group(1)),
                         previous.romanization(),
                         previous.background(),
-                        previous.words()
+                        previous.words(),
+                        previous.agent(), previous.agentType(), previous.duet()
                 ));
                 canAttachTranslation = false;
                 continue;

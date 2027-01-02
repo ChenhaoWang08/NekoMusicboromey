@@ -16,6 +16,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,7 +32,7 @@ class UserProfileHandlersTest {
     @Test
     void userInfoReturnsProfileWithPrivateNoStoreCache() throws Exception {
         FakeStore store = new FakeStore();
-        store.vipExpiresAt = Timestamp.from(Instant.parse("2027-01-01T00:00:00Z"));
+        store.vipExpiresAt = Timestamp.from(Instant.now().plus(Duration.ofDays(1)));
         UserInfoHandler handler = new UserInfoHandler(
                 new UserManagementService(store), request -> 7);
         CapturingResponse capture = new CapturingResponse();

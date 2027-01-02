@@ -1,6 +1,6 @@
 package com.neko.music.handlers;
 
-import com.neko.music.service.MusicSeparationService;
+import com.neko.music.service.SeparationFixture;
 import com.neko.music.util.MusicAssetLocator;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -84,7 +84,7 @@ class MusicFileHandlerStreamTest {
                     id -> {
                         throw new AssertionError("同步分离不应被调用");
                     },
-                    MusicSeparationService::submit,
+                    SeparationFixture::submit,
                     (id, ip) -> {
                     });
 

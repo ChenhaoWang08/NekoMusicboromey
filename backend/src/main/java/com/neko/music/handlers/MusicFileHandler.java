@@ -146,6 +146,9 @@ public class MusicFileHandler extends ApiServlet {
         MusicSeparationService.Job job;
         try {
             job = dependencies.separationJobSubmitter().submit(musicId);
+        } catch (MusicSeparationService.InstrumentalException e) {
+            sendErrorResponse(response, 422, "music.separation.instrumental");
+            return;
         } catch (MusicSeparationService.SourceMissingException e) {
             sendErrorResponse(response, HttpServletResponse.SC_NOT_FOUND, "music.file_missing");
             return;
@@ -235,6 +238,9 @@ public class MusicFileHandler extends ApiServlet {
         Object messageKey = data.remove("messageKey");
         if (messageKey != null) {
             data.put("message", ApiMessages.translate(messageKey.toString()));
+            if ("music.separation.instrumental".equals(messageKey)) {
+                data.put("code", "instrumental");
+            }
         }
         try {
             writer.print("event: " + event.name() + "\n");
@@ -273,6 +279,9 @@ public class MusicFileHandler extends ApiServlet {
         MusicSeparationService.Result result;
         try {
             result = dependencies.separationProvider().separate(musicId);
+        } catch (MusicSeparationService.InstrumentalException e) {
+            sendErrorResponse(response, 422, "music.separation.instrumental");
+            return;
         } catch (MusicSeparationService.SourceMissingException e) {
             sendErrorResponse(response, HttpServletResponse.SC_NOT_FOUND, "music.file_missing");
             return;

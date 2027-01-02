@@ -174,6 +174,16 @@ public class DatabaseManager {
         }
     }
 
+    public static String findLanguage(Connection conn, int musicId) throws SQLException {
+        try (var stmt = conn.prepareStatement(
+                "SELECT language FROM music WHERE id = ?")) {
+            stmt.setInt(1, musicId);
+            try (var rs = stmt.executeQuery()) {
+                return rs.next() ? rs.getString("language") : null;
+            }
+        }
+    }
+
     public Connection getConnection() throws SQLException {
         return dataSource.getConnection();
     }

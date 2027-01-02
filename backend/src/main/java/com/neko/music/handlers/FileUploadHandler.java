@@ -6,6 +6,7 @@ import com.neko.music.model.ErrorResponse;
 import com.neko.music.Main;
 import com.neko.music.service.EmbeddedMetadataSyncService;
 import com.neko.music.service.MusicIngestSupport;
+import com.neko.music.service.MusicSeparationService;
 import com.neko.music.util.CoverArtCache;
 import com.neko.music.util.EmbeddedCoverReader;
 import com.neko.music.util.AudioMediaProbe;
@@ -620,6 +621,7 @@ public class FileUploadHandler extends HttpServlet {
                 if (rowsUpdated == 0) {
                     throw new SQLException("更新音乐失败");
                 }
+                MusicSeparationService.onLanguageChanged(id, language);
             }
         }
     }

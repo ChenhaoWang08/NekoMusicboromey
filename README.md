@@ -112,6 +112,7 @@ curl -fsSI http://127.0.0.1:65535/
 `/opt/neko/backend.jar`。因此把生产目录挂载到 `/app` 时，可以直接使用目录里的
 `backend-1.0-SNAPSHOT.jar`，不会再被旧入口路径覆盖。
 
+语言为「纯音乐」的歌曲只播放原曲，不执行人声分离，也不读取或生成分离缓存。
 人声 / 伴奏分离固定使用 Harmony V4。运行镜像已安装 CUDA/CPU 兼容依赖并预取
 HTDemucs；需将经授权的 `mel.ckpt.verified` 与 `mel.yaml` 挂载到
 `/opt/neko/harmony_v4/weights/`，或通过 `NEKO_SEPARATION_WORKER` 指向其他目录下带 `weights/`

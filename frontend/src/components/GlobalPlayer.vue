@@ -145,6 +145,7 @@
 
         <button
           type="button"
+          v-if="!instrumental"
           class="gp-icon gp-icon--lg gp-stem-button"
           :class="{ 'is-on': stemEnabled }"
           :title="$t('player.stemMixer')"
@@ -255,7 +256,7 @@
     </Transition>
 
     <Transition name="gp-pop">
-      <div v-if="showStemMixer" class="gp-pop gp-stem-pop">
+      <div v-if="showStemMixer && !instrumental" class="gp-pop gp-stem-pop">
         <header class="gp-pop__head">
           <h3 class="gp-pop__title">{{ $t('player.stemMixer') }}</h3>
           <button
@@ -377,6 +378,7 @@ const savedStemSettings = (() => {
     return {}
   }
 })()
+const instrumental = computed(() => currentMusic.value?.language?.trim() === '纯音乐')
 const stemEnabled = ref(savedStemSettings.enabled === true)
 const stemVocals = ref(Number.isFinite(savedStemSettings.vocals)
   ? Math.max(0, Math.min(1, savedStemSettings.vocals))
@@ -603,6 +605,7 @@ const activateStemPlayback = async (result, musicId) => {
   await nextTick()
 
   const apply = () => {
+    if (!stemActive.value || instrumental.value || String(currentMusic.value?.id) !== String(musicId)) return
     const primary = audioPlayer.value
     const accompaniment = stemAccompanimentPlayer.value
     if (!primary || !accompaniment) return
@@ -625,8 +628,21 @@ const activateStemPlayback = async (result, musicId) => {
   }
 }
 
+const resolveStemLanguage = async (track) => {
+  if (!track.language?.trim()) {
+    const data = await fetchTrackInfo(track.id).catch(() => null)
+    if (currentMusic.value !== track || instrumental.value) return false
+    if (!data?.success || !data.data?.language?.trim()) {
+      stemPhase.value = 'error'
+      return false
+    }
+    track.language = data.data.language
+  }
+  return !instrumental.value
+}
+
 const prepareStemSeparation = async (track = currentMusic.value) => {
-  if (!stemEnabled.value || !track?.id) return
+  if (!stemEnabled.value || !track?.id || instrumental.value) return
   abortStemJob()
   const seq = stemJobSeq
   const controller = new AbortController()
@@ -634,6 +650,7 @@ const prepareStemSeparation = async (track = currentMusic.value) => {
   stemPhase.value = 'preparing'
   stemStatusMessage.value = ''
   try {
+    if (!await resolveStemLanguage(track) || seq !== stemJobSeq || controller.signal.aborted) return
     const result = await requestStemSeparation(track.id, {
       signal: controller.signal,
       onProgress: (event, data) => {
@@ -649,7 +666,11 @@ const prepareStemSeparation = async (track = currentMusic.value) => {
       },
     })
     if (seq !== stemJobSeq || controller.signal.aborted) return
-    await activateStemPlayback(result, track.id)
+    if (result.instrumental) {
+      currentMusic.value.language = '纯音乐'
+      return
+    }
+    if (!instrumental.value) await activateStemPlayback(result, track.id)
   } catch (error) {
     if (error?.name === 'AbortError' || seq !== stemJobSeq) return
     stemEnabled.value = false
@@ -692,6 +713,7 @@ const restoreOriginalAfterStem = async () => {
 }
 
 const toggleStemEnabled = async () => {
+  if (instrumental.value) return
   if (stemEnabled.value) {
     stemEnabled.value = false
     abortStemJob()
@@ -705,9 +727,11 @@ const toggleStemEnabled = async () => {
     toast.warning(t('player.stemSelectTrack'))
     return
   }
+  const track = currentMusic.value
+  if (!await resolveStemLanguage(track) || currentMusic.value !== track) return
   stemEnabled.value = true
   persistStemSettings()
-  await prepareStemSeparation(currentMusic.value)
+  await prepareStemSeparation(track)
 }
 
 // 播放/暂停控制
@@ -1014,6 +1038,19 @@ const syncFavoriteCount = (music) => {
   favoriteCount.value = Number.isFinite(count) ? count : null
 }
 
+// 加载歌词和核实语言共用正在进行的详情请求。
+const pendingInfo = new Map()
+const fetchTrackInfo = (id) => {
+  const key = String(id)
+  if (!pendingInfo.has(key)) {
+    const task = fetch(`${API_CONFIG.BASE_URL}/api/music/info/${key}`)
+      .then(response => response.ok ? response.json() : null)
+      .finally(() => pendingInfo.delete(key))
+    pendingInfo.set(key, task)
+  }
+  return pendingInfo.get(key)
+}
+
 // 通过音乐详情接口加载歌词
 const loadLyrics = async (musicId) => {
   const current = currentMusic.value
@@ -1025,13 +1062,12 @@ const loadLyrics = async (musicId) => {
   }
 
   try {
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId}`)
+    const data = await fetchTrackInfo(musicId)
     // 期间已经切歌：丢弃过期歌词，别把上一首的歌词盖到新曲目上
     if (String(currentMusic.value?.id) !== String(musicId)) return
-    if (response.ok) {
-      const data = await response.json()
-      if (String(currentMusic.value?.id) !== String(musicId)) return
+    if (data) {
       if (data.success) {
+        if (data.data?.language) currentMusic.value.language = data.data.language
         syncFavoriteCount(data.data)
         const lyricsText = typeof data.data?.lyrics === 'string' ? data.data.lyrics : ''
         lyrics.value = lyricsText
@@ -1755,15 +1791,18 @@ onMounted(() => {
   // 把音频元素注册给频谱分析（Web Audio AnalyserNode 需挂在同一元素上）
   if (audioPlayer.value) attachAudioElement(audioPlayer.value)
 
-  watch(() => currentMusic.value?.id, (id, previousId) => {
-    if (id === previousId) return
+  watch([() => currentMusic.value?.id, instrumental], ([id, blocked], [previousId]) => {
     abortStemJob()
+    if (blocked) {
+      showStemMixer.value = false
+      if (id === previousId && stemActive.value) restoreOriginalAfterStem()
+    }
     stemActive.value = false
     stemAccompanimentSrc.value = ''
     pauseStemPlayback()
     stemPhase.value = 'idle'
     stemStatusMessage.value = ''
-    if (id != null && stemEnabled.value) {
+    if (!blocked && id != null && stemEnabled.value) {
       prepareStemSeparation(currentMusic.value)
     }
   })

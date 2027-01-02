@@ -3,6 +3,7 @@ package com.neko.music.service;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.neko.music.Main;
+import com.neko.music.database.DatabaseManager;
 import com.neko.music.util.AtomicFiles;
 import com.neko.music.util.MusicAssetLocator;
 import org.slf4j.Logger;
@@ -102,27 +103,70 @@ public final class MusicSeparationService {
 
     /** 同步调用只需要整轨地址，命中缓存时无需逐片读取文件头。 */
     public static Result separate(int musicId) throws IOException {
-        return submit(musicId, false).awaitResult();
+        return submit(musicId, false, MusicSeparationService::readLanguage).awaitResult();
     }
 
     /**
      * 提交或复用同一歌曲的分离任务。内存充足时立即并行启动，仅在内存紧张时短暂排队。
      */
     public static Job submit(int musicId) throws IOException {
-        return submit(musicId, true);
+        return submit(musicId, true, MusicSeparationService::readLanguage);
     }
 
-    private static Job submit(int musicId, boolean replayChunks) throws IOException {
+    @FunctionalInterface
+    interface LanguageLookup {
+        String read(int musicId) throws IOException;
+    }
+
+    private static String readLanguage(int musicId) throws IOException {
+        try (var connection = Main.getDatabaseManager().getConnection()) {
+            return DatabaseManager.findLanguage(connection, musicId);
+        } catch (java.sql.SQLException e) {
+            throw new IOException("读取歌曲语言失败", e);
+        }
+    }
+
+    /** 编辑已提交后，立即撤销排队或正在运行的分离任务。 */
+    public static void onLanguageChanged(int musicId, String language) {
+        if (language == null || !"纯音乐".equals(language.strip())) return;
+        synchronized (SCHEDULER_LOCK) {
+            Job job = JOBS.get(musicId);
+            if (job == null) return;
+            if (WAITING.removeIf(pending -> pending.job() == job)) {
+                JOBS.remove(musicId, job);
+            }
+            job.cancelInstrumental();
+        }
+    }
+
+    public static boolean isStemFile(String name) {
+        return VOCALS_FILE.equals(name) || ACCOMPANIMENT_FILE.equals(name)
+                || STORED_CHUNK_PATTERN.matcher(name).matches();
+    }
+
+    public static void requireSupportedTrack(int musicId) throws IOException {
+        requireSupportedTrack(musicId, MusicSeparationService::readLanguage);
+    }
+
+    private static void requireSupportedTrack(int musicId, LanguageLookup lookup) throws IOException {
+        String language = lookup.read(musicId);
+        if (language == null) throw new SourceMissingException();
+        if ("纯音乐".equals(language.strip())) throw new InstrumentalException();
+    }
+
+    static Job submit(int musicId, boolean replayChunks, LanguageLookup lookup) throws IOException {
         if (musicId <= 0) {
             throw new IOException("music.id_invalid");
         }
+        // 必须先校验语言，缓存命中和复用进行中的任务也不能例外。
+        requireSupportedTrack(musicId, lookup);
         Path source = MusicAssetLocator.findAudioFile(musicId)
                 .orElseThrow(SourceMissingException::new);
         Path derivedDir = MusicAssetLocator.derivedDir(musicId).toAbsolutePath().normalize();
         Path vocals = derivedDir.resolve(VOCALS_FILE);
         Path accompaniment = derivedDir.resolve(ACCOMPANIMENT_FILE);
         if (validV4Cache(source, vocals, accompaniment)) {
-            Job cached = new Job(musicId);
+            Job cached = new Job(musicId, lookup);
             if (replayChunks) {
                 try {
                     replayCachedChunks(cached, vocals, accompaniment);
@@ -135,12 +179,16 @@ public final class MusicSeparationService {
         }
 
         PendingJob pending = new PendingJob(
-                new Job(musicId), source, derivedDir, vocals, accompaniment);
+                new Job(musicId, lookup), source, derivedDir, vocals, accompaniment);
         Job existing = JOBS.putIfAbsent(musicId, pending.job());
         if (existing != null) {
             return existing;
         }
         synchronized (SCHEDULER_LOCK) {
+            if (pending.job().isFinished()) {
+                JOBS.remove(musicId, pending.job());
+                throw new InstrumentalException();
+            }
             if (WAITING.isEmpty() && memoryBudget.allows(runningJobs, activeWorkerRssBytes())) {
                 startPendingLocked(pending);
             } else {
@@ -234,6 +282,7 @@ public final class MusicSeparationService {
     private static void runJob(Job job, Path source, Path derivedDir, Path vocals, Path accompaniment) {
         Path workDir = null;
         try {
+            job.checkLanguage();
             Files.createDirectories(derivedDir);
             deleteChunkFiles(derivedDir);
             workDir = Files.createTempDirectory("neko-music-separation-");
@@ -244,6 +293,7 @@ public final class MusicSeparationService {
             String original = sourceStamp(source);
             Files.deleteIfExists(marker(vocals));
             decodeToWav(source, decodedInput);
+            job.checkLanguage();
             int totalChunks = runWorker(job, decodedInput, chunksDir, derivedDir);
             List<Path> vocalChunks = chunkFiles(derivedDir, "vocals");
             List<Path> accompanimentChunks = chunkFiles(derivedDir, "accompaniment");
@@ -261,6 +311,7 @@ public final class MusicSeparationService {
             if (!original.equals(sourceStamp(source))) {
                 throw new IOException("分离期间音源发生变化");
             }
+            job.checkLanguage();
             publish(mergedVocals, vocals);
             publish(mergedAccompaniment, accompaniment);
             if (!job.degraded) {
@@ -272,12 +323,15 @@ public final class MusicSeparationService {
             job.succeed(new Result(vocals, accompaniment));
             logger.info("Harmony V4 分离完成 musicId={} chunks={} vocalsBytes={} accompanimentBytes={}",
                     job.musicId, totalChunks, Files.size(vocals), Files.size(accompaniment));
+        } catch (InstrumentalException e) {
+            job.fail("music.separation.instrumental", e);
         } catch (SourceMissingException e) {
             job.fail("music.file_missing", e);
         } catch (UnavailableException e) {
             logger.error("Harmony V4 分离服务不可用 musicId={}", job.musicId, e);
             job.fail("music.separation.unavailable", e);
         } catch (Exception e) {
+            if (job.isFinished()) return;
             logger.error("Harmony V4 分离失败 musicId={}", job.musicId, e);
             job.fail("music.separation.failed", e instanceof IOException io ? io : new IOException(e));
         } finally {
@@ -330,6 +384,7 @@ public final class MusicSeparationService {
                                 || !accompanimentName.equals("accompaniment-%03d.wav".formatted(index))) {
                             throw new IOException("V4 分片名称与事件不一致");
                         }
+                        job.checkLanguage();
                         publish(chunksDir.resolve(vocalsName), finalVocals);
                         publish(chunksDir.resolve(accompanimentName), finalAccompaniment);
                         job.chunk(
@@ -481,7 +536,7 @@ public final class MusicSeparationService {
         ACTIVE_WORKERS.put(job.jobId(), worker);
         boolean healthy = false;
         try {
-            worker.execute(command, handler);
+            worker.execute(job, command, handler);
             healthy = true;
         } finally {
             ACTIVE_WORKERS.remove(job.jobId(), worker);
@@ -517,11 +572,12 @@ public final class MusicSeparationService {
         private String fingerprint = "";
         private String device = "cpu";
 
-        private synchronized void execute(JsonObject command, Consumer<JsonObject> handler) throws IOException {
+        private synchronized void execute(Job job, JsonObject command, Consumer<JsonObject> handler) throws IOException {
             ensureStarted();
             CompletableFuture<?> killer = CompletableFuture.runAsync(process::destroyForcibly,
                     CompletableFuture.delayedExecutor(PROCESS_TIMEOUT_MINUTES, TimeUnit.MINUTES));
             try {
+                job.attachWorker(process);
                 input.write(command.toString());
                 input.newLine();
                 input.flush();
@@ -566,6 +622,7 @@ public final class MusicSeparationService {
                 closeQuietly();
                 throw e;
             } finally {
+                job.attachWorker(null);
                 killer.cancel(false);
                 if (process != null && !process.isAlive()) {
                     closeQuietly();
@@ -855,8 +912,30 @@ public final class MusicSeparationService {
         private IOException failure;
         private String errorKey;
 
-        private Job(int musicId) {
+        private final LanguageLookup lookup;
+
+        private Job(int musicId, LanguageLookup lookup) {
             this.musicId = musicId;
+            this.lookup = lookup;
+        }
+
+        private Process workerProcess;
+
+        private synchronized void attachWorker(Process process) throws InstrumentalException {
+            if (process != null && finished) throw new InstrumentalException();
+            workerProcess = process;
+        }
+
+        private synchronized void cancelInstrumental() {
+            if (finished) return;
+            fail("music.separation.instrumental", new InstrumentalException());
+            // 只停止当前任务独占的进程，归还进程池之前会解除绑定。
+            if (workerProcess != null) workerProcess.destroyForcibly();
+        }
+
+        private void checkLanguage() throws IOException {
+            requireSupportedTrack(musicId, lookup);
+            if (isFinished()) throw new InstrumentalException();
         }
 
         public String jobId() {
@@ -877,7 +956,7 @@ public final class MusicSeparationService {
             return index < events.size() ? events.get(index) : null;
         }
 
-        private synchronized Result awaitResult() throws IOException {
+        synchronized Result awaitResult() throws IOException {
             while (!finished) {
                 try {
                     wait();
@@ -887,6 +966,7 @@ public final class MusicSeparationService {
                 }
             }
             if (failure != null) {
+                if (failure instanceof InstrumentalException instrumental) throw instrumental;
                 if (failure instanceof SourceMissingException sourceMissing) {
                     throw sourceMissing;
                 }
@@ -934,6 +1014,7 @@ public final class MusicSeparationService {
         }
 
         private synchronized void succeed(Result result) {
+            if (finished) return;
             this.result = result;
             emit("done", linkedMap(
                     "vocalsFile", result.vocals().getFileName().toString(),
@@ -943,6 +1024,7 @@ public final class MusicSeparationService {
         }
 
         private synchronized void fail(String errorKey, IOException failure) {
+            if (finished) return;
             this.errorKey = errorKey;
             this.failure = failure;
             emit("error", linkedMap("messageKey", errorKey));
@@ -959,6 +1041,7 @@ public final class MusicSeparationService {
         }
 
         private synchronized void emit(String name, Map<String, Object> data) {
+            if (finished) return;
             events.add(new Event(name, data));
             notifyAll();
         }
@@ -972,7 +1055,13 @@ public final class MusicSeparationService {
         return map;
     }
 
-    /** 曲目存在但源音频文件缺失。 */
+    public static final class InstrumentalException extends IOException {
+        public InstrumentalException() {
+            super("music.separation.instrumental");
+        }
+    }
+
+    /** 曲目或源音频文件缺失。 */
     public static final class SourceMissingException extends IOException {
         public SourceMissingException() {
             super("music.file_missing");

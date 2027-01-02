@@ -151,7 +151,7 @@ public class LyricsDatabaseManager {
             throw new SQLException("无效的歌词参数");
         }
         String normalizedFormat = format == null || format.isBlank() ? "lrc" : format.trim();
-        boolean japanese = JapaneseRomanizer.isJapaneseLanguage(findLanguage(conn, musicId));
+        boolean japanese = JapaneseRomanizer.isJapaneseLanguage(DatabaseManager.findLanguage(conn, musicId));
         String plain;
         boolean placeholder;
         if (NekoLyrics.isNekoFormat(normalizedFormat)) {
@@ -206,16 +206,6 @@ public class LyricsDatabaseManager {
             stmt.executeUpdate();
         }
         invalidateCached(musicId);
-    }
-
-    private static String findLanguage(Connection conn, int musicId) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement(
-                "SELECT language FROM music WHERE id = ?")) {
-            stmt.setInt(1, musicId);
-            try (ResultSet rs = stmt.executeQuery()) {
-                return rs.next() ? rs.getString("language") : null;
-            }
-        }
     }
 
     public boolean delete(int musicId) {

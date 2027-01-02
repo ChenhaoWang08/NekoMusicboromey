@@ -1,6 +1,7 @@
 package com.neko.music.handlers;
 
 import com.neko.music.Main;
+import com.neko.music.service.MusicSeparationService;
 import com.neko.music.service.MediaAccessTicketService;
 import com.neko.music.util.HttpResourceCache;
 import com.neko.music.util.MusicAssetLocator;
@@ -49,6 +50,15 @@ public final class MediaMusicHandler extends HttpServlet {
         if (file == null || !Files.isRegularFile(file) || !MusicAssetLocator.isUnderDirectory(file, MusicAssetLocator.audioDir())) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
+        }
+        if (MusicSeparationService.isStemFile(file.getFileName().toString())) {
+            try {
+                MusicSeparationService.requireSupportedTrack(musicId);
+            } catch (MusicSeparationService.InstrumentalException | MusicSeparationService.SourceMissingException e) {
+                response.setHeader("Cache-Control", HttpResourceCache.CACHE_CONTROL_NO_STORE);
+                response.sendError(HttpServletResponse.SC_NOT_FOUND);
+                return;
+            }
         }
         send(file, request, response);
     }

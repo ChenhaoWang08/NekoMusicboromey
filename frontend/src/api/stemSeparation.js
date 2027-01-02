@@ -44,6 +44,7 @@ export async function requestStemSeparation(musicId, { signal, onProgress } = {}
       signal,
     }
   )
+  if (response.status === 422) return { instrumental: true }
   if (!response.ok) {
     const body = await response.text().catch(() => '')
     throw new Error(backendErrorMessage(body, response.status))
@@ -60,6 +61,7 @@ export async function requestStemSeparation(musicId, { signal, onProgress } = {}
     if (!frame) return null
     onProgress?.(frame.event, frame.data)
     if (frame.event === 'error') {
+      if (frame.data?.code === 'instrumental') return { instrumental: true }
       throw new Error(frame.data?.message || 'separation_failed')
     }
     if (frame.event === 'done') {

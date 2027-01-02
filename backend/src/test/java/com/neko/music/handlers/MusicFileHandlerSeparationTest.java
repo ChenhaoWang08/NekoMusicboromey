@@ -33,6 +33,22 @@ class MusicFileHandlerSeparationTest {
     }
 
     @Test
+    void rejectsInstrumentalEvenForExemptVipBeforeOpeningStream() throws Exception {
+        var dependencies = new MusicFileHandler.Dependencies(
+                req -> 42, id -> true, id -> true, id -> false, req -> true,
+                (id, quality) -> { throw new AssertionError("不应解析音质"); },
+                id -> { throw new MusicSeparationService.InstrumentalException(); },
+                id -> { throw new MusicSeparationService.InstrumentalException(); },
+                (id, ip) -> { throw new AssertionError("不应记录播放"); });
+        for (String path : new String[]{"/7", "/7/stream"}) {
+            Response result = request(path, Map.of(), "separate", "1", dependencies);
+            assertEquals(422, result.status());
+            assertTrue(result.body().contains("纯音乐不支持人声分离"));
+            assertEquals("private, no-store", result.headers().get("cache-control"));
+        }
+    }
+
+    @Test
     void separateRequiresLogin() throws Exception {
         Response result = request(Map.of(), "separate", "1",
                 dependencies(null, true, new AtomicBoolean()));

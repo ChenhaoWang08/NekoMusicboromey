@@ -8,6 +8,7 @@ import com.neko.music.model.ErrorResponse;
 import com.neko.music.Main;
 import com.neko.music.service.EmbeddedMetadataSyncService;
 import com.neko.music.service.MusicIngestSupport;
+import com.neko.music.service.MusicSeparationService;
 import com.neko.music.service.MusicPlayabilityService;
 import com.neko.music.service.SearchIndexService;
 import com.neko.music.util.CoverArtCache;
@@ -363,6 +364,7 @@ public class MusicManagementHandler extends HttpServlet {
                     stmt.setInt(15, editRequest.id());
                     
                     rowsUpdated = stmt.executeUpdate();
+                    if (rowsUpdated > 0) MusicSeparationService.onLanguageChanged(editRequest.id(), language);
                 }
                 
                 // 未提交歌词时保持原歌词不变；提交后才保存并重建检索索引。

@@ -26,8 +26,19 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class MusicSeparationServiceTest {
+
+    @Test
+    void rejectsInstrumentalBeforeSourceLookupOrCacheCreation() {
+        int id = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
+        for (boolean stream : List.of(true, false)) {
+            assertThrows(MusicSeparationService.InstrumentalException.class,
+                    () -> MusicSeparationService.submit(id, stream, ignored -> " 纯音乐 "));
+        }
+        assertFalse(Files.exists(MusicAssetLocator.derivedDir(id)));
+    }
 
     @Test
     void rejectsStaleV4Output() throws Exception {
@@ -71,7 +82,7 @@ class MusicSeparationServiceTest {
                 }
             }
             MusicSeparationService.writeV4Marker(MusicSeparationService.sourceStamp(source), vocals, other);
-            List<MusicSeparationService.Event> events = collectEvents(MusicSeparationService.submit(musicId));
+            List<MusicSeparationService.Event> events = collectEvents(SeparationFixture.submit(musicId));
             assertEquals(9, events.size());
             assertEquals("meta", events.getFirst().name());
             assertEquals("cache", events.getFirst().data().get("device"));
@@ -87,15 +98,17 @@ class MusicSeparationServiceTest {
                 assertEquals("accompaniment-v4-%03d.wav".formatted(i), event.data().get("accompanimentFile"));
             }
             assertEquals("done", events.getLast().name());
-            assertEquals(events, collectEvents(MusicSeparationService.submit(musicId)));
-            assertEquals(new MusicSeparationService.Result(vocals, other), MusicSeparationService.separate(musicId));
+            assertThrows(MusicSeparationService.InstrumentalException.class,
+                    () -> MusicSeparationService.submit(musicId, true, ignored -> "纯音乐"));
+            assertEquals(events, collectEvents(SeparationFixture.submit(musicId)));
+            assertEquals(new MusicSeparationService.Result(vocals, other), SeparationFixture.separate(musicId));
 
             Path last = dir.resolve("accompaniment-v4-006.wav");
             Files.delete(last);
-            assertEquals(List.of(events.getLast()), collectEvents(MusicSeparationService.submit(musicId)));
+            assertEquals(List.of(events.getLast()), collectEvents(SeparationFixture.submit(musicId)));
             writeFloatWav(last, tail - 1);
             writeFloatWav(dir.resolve("vocals-v4-006.wav"), tail - 1);
-            assertEquals(List.of(events.getLast()), collectEvents(MusicSeparationService.submit(musicId)));
+            assertEquals(List.of(events.getLast()), collectEvents(SeparationFixture.submit(musicId)));
         } finally {
             cleanup(List.of(musicId));
         }
@@ -137,7 +150,7 @@ class MusicSeparationServiceTest {
                 int musicId = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
                 musicIds.add(musicId);
                 writeShortWav(MusicAssetLocator.audioDir().resolve(musicId + ".mp3"));
-                jobs.add(MusicSeparationService.submit(musicId));
+                jobs.add(SeparationFixture.submit(musicId));
             }
             for (MusicSeparationService.Job job : jobs) {
                 List<MusicSeparationService.Event> events = collectEvents(job);
@@ -158,6 +171,47 @@ class MusicSeparationServiceTest {
     }
 
     @Test
+    void languageEditCancelsQueuedAndRunningJobs() throws Exception {
+        int id = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
+        MemoryBudget previousBudget = MusicSeparationService.memoryBudget;
+        Path worker = Files.createTempFile("instrumental-worker-", ".py");
+        Path pid = Files.createTempFile("instrumental-worker-", ".pid");
+        String previousPython = System.getProperty("neko.separation.python");
+        String previousWorker = System.getProperty("neko.separation.worker");
+        try {
+            writeFakeWorker(worker, 20, pid);
+            System.setProperty("neko.separation.python", "python3");
+            System.setProperty("neko.separation.worker", worker.toString());
+            writeShortWav(MusicAssetLocator.audioDir().resolve(id + ".mp3"));
+            MusicSeparationService.memoryBudget = new MemoryBudget(() -> 0L, MemoryBudget.DEFAULT_JOB_BYTES);
+            var queued = SeparationFixture.submit(id);
+            assertEquals("queued", queued.awaitEvent(0).name());
+            MusicSeparationService.onLanguageChanged(id, "纯音乐");
+            assertThrows(MusicSeparationService.InstrumentalException.class, queued::awaitResult);
+            assertFalse(Files.exists(MusicAssetLocator.derivedDir(id)));
+
+            MusicSeparationService.memoryBudget = new MemoryBudget(
+                    () -> Long.MAX_VALUE / 4, MemoryBudget.DEFAULT_JOB_BYTES);
+            var running = SeparationFixture.submit(id);
+            for (int i = 0; i < 250 && Files.size(pid) == 0; i++) Thread.sleep(20);
+            var process = ProcessHandle.of(Long.parseLong(Files.readString(pid).trim())).orElseThrow();
+            MusicSeparationService.onLanguageChanged(id, "纯音乐");
+            assertThrows(MusicSeparationService.InstrumentalException.class, running::awaitResult);
+            process.onExit().get(3, TimeUnit.SECONDS);
+            try (var files = Files.list(MusicAssetLocator.derivedDir(id))) {
+                assertEquals(0, files.count());
+            }
+        } finally {
+            MusicSeparationService.memoryBudget = previousBudget;
+            restore("neko.separation.python", previousPython);
+            restore("neko.separation.worker", previousWorker);
+            cleanup(List.of(id));
+            Files.deleteIfExists(worker);
+            Files.deleteIfExists(pid);
+        }
+    }
+
+    @Test
     void queuesOnlyWhileMemoryIsTightThenStartsAutomatically() throws Exception {
         MemoryBudget previousBudget = MusicSeparationService.memoryBudget;
         Path fakeWorker = Files.createTempFile("fake-separation-worker-", ".py");
@@ -172,7 +226,7 @@ class MusicSeparationServiceTest {
 
             MusicSeparationService.memoryBudget = new MemoryBudget(
                     () -> 0L, MemoryBudget.DEFAULT_JOB_BYTES);
-            MusicSeparationService.Job job = MusicSeparationService.submit(musicId);
+            MusicSeparationService.Job job = SeparationFixture.submit(musicId);
             MusicSeparationService.Event queued = job.awaitEvent(0);
             assertEquals("queued", queued.name());
             assertEquals(0L, queued.data().get("queuePosition"));
@@ -210,7 +264,7 @@ class MusicSeparationServiceTest {
             System.setProperty("neko.separation.python", "python3");
             System.setProperty("neko.separation.worker", fakeWorker.toString());
 
-            MusicSeparationService.Job job = MusicSeparationService.submit(musicId);
+            MusicSeparationService.Job job = SeparationFixture.submit(musicId);
             List<MusicSeparationService.Event> events = collectEvents(job);
             MusicSeparationService.Event chunk = events.stream()
                     .filter(event -> "chunk".equals(event.name()))
@@ -225,7 +279,7 @@ class MusicSeparationServiceTest {
             assertEquals("cpu", meta.data().get("device"));
             assertEquals(45.0, meta.data().get("chunkSeconds"));
 
-            MusicSeparationService.Result first = MusicSeparationService.separate(musicId);
+            MusicSeparationService.Result first = SeparationFixture.separate(musicId);
             assertEquals("full-vocals".repeat(12), Files.readString(first.vocals()));
             assertEquals("full-accomp".repeat(12), Files.readString(first.accompaniment()));
             assertEquals(derivedDir.resolve(MusicSeparationService.VOCALS_FILE).toAbsolutePath().normalize(),
@@ -235,7 +289,7 @@ class MusicSeparationServiceTest {
             assertTrue(Files.isRegularFile(derivedDir.resolve("harmony-v4.ready")));
 
             Files.writeString(fakeWorker, "#!/bin/sh\nexit 99\n", StandardCharsets.UTF_8);
-            MusicSeparationService.Result cached = MusicSeparationService.separate(musicId);
+            MusicSeparationService.Result cached = SeparationFixture.separate(musicId);
             assertEquals(first, cached);
         } finally {
             MusicSeparationService.memoryBudget = previousBudget;

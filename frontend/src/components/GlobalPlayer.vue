@@ -128,14 +128,6 @@
       </div>
 
       <div class="gp-right">
-        <div class="gp-volume">
-          <button type="button" class="gp-icon" :aria-label="$t('player.volume')" :aria-pressed="volume === 0" @click="toggleMute">
-            <NIcon :name="volume === 0 ? 'volume-x' : volume < .5 ? 'volume-1' : 'volume-2'" :size="18" />
-          </button>
-          <input v-model.number="volume" type="range" min="0" max="1" step="0.01" :aria-label="$t('player.volume')" />
-        </div>
-        <button class="gp-icon gp-expand" type="button" :disabled="!currentMusic"
-          :aria-label="$t('player.dialogAria')" @click="goToDetails"><NIcon name="maximize" :size="17" /></button>
         <div class="gp-now" v-if="!inDetail">
           <span class="gp-now__time">
             <b>{{ formatTime(currentTime) }}</b>
@@ -154,11 +146,10 @@
 
         <button
           type="button"
-          v-if="!instrumental"
           class="gp-icon gp-icon--lg gp-stem-button"
-          :class="{ 'is-on': stemEnabled }"
-          :title="$t('player.stemMixer')"
-          :aria-label="$t('player.stemMixer')"
+          :class="{ 'is-on': showStemMixer || (stemEnabled && !instrumental) }"
+          :title="mixerTitle"
+          :aria-label="mixerTitle"
           :aria-expanded="showStemMixer"
           @click="toggleStemMixer"
         >
@@ -238,9 +229,9 @@
     </Transition>
 
     <Transition name="gp-pop">
-      <div v-if="showStemMixer && !instrumental" class="gp-pop gp-stem-pop">
+      <div v-if="showStemMixer" class="gp-pop gp-stem-pop">
         <header class="gp-pop__head">
-          <h3 class="gp-pop__title">{{ $t('player.stemMixer') }}</h3>
+          <h3 class="gp-pop__title">{{ mixerTitle }}</h3>
           <button
             type="button"
             class="gp-icon gp-icon--sm"
@@ -251,49 +242,58 @@
           </button>
         </header>
         <div class="gp-stem-pop__body">
-          <button
-            type="button"
-            class="gp-stem-pop__enable"
-            :class="{ 'is-on': stemEnabled }"
-            :aria-pressed="stemEnabled"
-            @click="toggleStemEnabled"
-          >
-            <NIcon name="sparkles" :size="16" />
-            <span>{{ stemPhase === 'preparing' ? $t('player.stemPreparing') : $t('player.stemEnable') }}</span>
-          </button>
-          <p v-if="stemStatusText" class="gp-stem-pop__status" :class="{ 'is-error': stemPhase === 'error' }">
-            {{ stemStatusText }}
-          </p>
-          <template v-if="stemEnabled">
-            <label class="gp-stem-pop__control">
-              <span>{{ $t('player.stemVocals') }}</span>
-              <input
-                v-model.number="stemVocals"
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                :aria-label="$t('player.stemVocals')"
-                @input="applyStemGains"
-              />
-              <b>{{ Math.round(stemVocals * 100) }}%</b>
-            </label>
-            <label class="gp-stem-pop__control">
-              <span>{{ $t('player.stemInstrumental') }}</span>
-              <input
-                v-model.number="stemInstrumental"
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                :aria-label="$t('player.stemInstrumental')"
-                @input="applyStemGains"
-              />
-              <b>{{ Math.round(stemInstrumental * 100) }}%</b>
-            </label>
-            <button type="button" class="gp-stem-pop__reset" @click="resetStemGains">
-              {{ $t('player.stemReset') }}
+          <div class="gp-volume gp-stem-pop__control">
+            <button type="button" class="gp-icon" :aria-label="$t('player.volume')" :aria-pressed="volume === 0" @click="toggleMute">
+              <NIcon :name="volume === 0 ? 'volume-x' : volume < .5 ? 'volume-1' : 'volume-2'" :size="18" />
             </button>
+            <input v-model.number="volume" type="range" min="0" max="1" step="0.01" :aria-label="$t('player.volume')" />
+            <b>{{ Math.round(volume * 100) }}%</b>
+          </div>
+          <template v-if="!instrumental">
+            <button
+              type="button"
+              class="gp-stem-pop__enable"
+              :class="{ 'is-on': stemEnabled }"
+              :aria-pressed="stemEnabled"
+              @click="toggleStemEnabled"
+            >
+              <NIcon name="sparkles" :size="16" />
+              <span>{{ stemPhase === 'preparing' ? $t('player.stemPreparing') : $t('player.stemEnable') }}</span>
+            </button>
+            <p v-if="stemStatusText" class="gp-stem-pop__status" :class="{ 'is-error': stemPhase === 'error' }">
+              {{ stemStatusText }}
+            </p>
+            <template v-if="stemEnabled">
+              <label class="gp-stem-pop__control">
+                <span>{{ $t('player.stemVocals') }}</span>
+                <input
+                  v-model.number="stemVocals"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  :aria-label="$t('player.stemVocals')"
+                  @input="applyStemGains"
+                />
+                <b>{{ Math.round(stemVocals * 100) }}%</b>
+              </label>
+              <label class="gp-stem-pop__control">
+                <span>{{ $t('player.stemInstrumental') }}</span>
+                <input
+                  v-model.number="stemInstrumental"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  :aria-label="$t('player.stemInstrumental')"
+                  @input="applyStemGains"
+                />
+                <b>{{ Math.round(stemInstrumental * 100) }}%</b>
+              </label>
+              <button type="button" class="gp-stem-pop__reset" @click="resetStemGains">
+                {{ $t('player.stemReset') }}
+              </button>
+            </template>
           </template>
         </div>
       </div>
@@ -437,6 +437,9 @@ function readVolume() {
   } catch { return 1 }
 }
 const volume = ref(readVolume())
+const mixerTitle = computed(() => instrumental.value
+  ? t('player.volume')
+  : [t('player.volume'), t('player.stemMixer')].join(' · '))
 const previousVolume = ref(volume.value || 1)
 function toggleMute() {
   if (volume.value > 0) {
@@ -1958,7 +1961,6 @@ onMounted(() => {
   watch([() => currentMusic.value?.id, instrumental], ([id, blocked], [previousId]) => {
     abortStemJob()
     if (blocked) {
-      showStemMixer.value = false
       if (id === previousId && stemActive.value) restoreOriginalAfterStem()
     }
     stemActive.value = false
@@ -2682,7 +2684,8 @@ onUnmounted(() => {
 
 .gp-stem-pop {
   width: min(340px, calc(100vw - 32px));
-  max-height: none;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
 }
 
 .gp-stem-pop__body {
@@ -2734,7 +2737,7 @@ onUnmounted(() => {
 
 .gp-stem-pop__control {
   display: grid;
-  grid-template-columns: 70px 1fr 42px;
+  grid-template-columns: 70px minmax(0, 1fr) 42px;
   align-items: center;
   gap: var(--n-space-2);
   min-height: 36px;
@@ -3007,8 +3010,8 @@ onUnmounted(() => {
 
 /* 三段式播放栏：中央保留时间与可拖动区域，窄屏释放歌曲标题空间。 */
 .gp-play { width:44px; height:44px; }
-.gp-volume { display:flex; align-items:center; }
-.gp-volume input { width:clamp(60px,6vw,104px); accent-color:var(--n-accent); cursor:pointer; }
+.gp-volume { grid-template-columns: 44px minmax(0, 1fr) 42px; }
+.gp-volume input { min-width:0; cursor:pointer; }
 .gp-right { gap:var(--n-space-1); }
 .gp-now { order:-1; width:auto; }
 .gp-now__viz { display:none; }
@@ -3026,8 +3029,6 @@ onUnmounted(() => {
   .gp-now__viz { display:flex; }
 }
 @media (min-width:1100px) and (max-width:1280px) { .gp-right .gp-now__viz { display:none; } }
-@media (max-width:1099px) { .gp-expand { display:none; } }
-@media (max-width:900px) { .gp-volume { display:none; } }
 @media (max-width:560px) {
   .gp-prev { display:none; }
   .gp-grid { gap:2px; padding-inline:10px; }

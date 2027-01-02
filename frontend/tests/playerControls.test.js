@@ -740,3 +740,26 @@ test('切换身份后旧分轨的进度与拒绝不能改动当前设置', async
   assert.equal(messages.length, 0)
   assert.equal(player.audioSrc.value, '/original')
 })
+
+test('底栏只保留封面打开播放页，音量与分轨共享入口，纯音乐仍支持静音和恢复', async () => {
+  const view = source('components/GlobalPlayer')
+  assert.equal(view.match(/@click="goToDetails"/g)?.length, 1)
+  assert.match(view, /class="gp-track__open"[^>]*@click="goToDetails"/)
+  assert.equal(view.match(/v-model.number="volume"/g)?.length, 1)
+  assert.match(view, /v-if="showStemMixer"[\s\S]*v-model.number="volume"[\s\S]*v-if="!instrumental"[\s\S]*@click="toggleStemEnabled"/)
+  const { player, requests } = await engine(false)
+  player.currentMusic.value = track(4855)
+  player.toggleStemMixer()
+  assert.equal(player.mixerTitle.value, 'player.volume · player.stemMixer')
+  player.currentMusic.value.language = '纯音乐'
+  assert.equal(player.mixerTitle.value, 'player.volume')
+  assert.equal(player.showStemMixer.value, true)
+  player.volume.value = 0.42
+  player.toggleMute()
+  assert.equal(player.volume.value, 0)
+  player.toggleMute()
+  assert.equal(player.volume.value, 0.42)
+  player.togglePlaylist()
+  assert.equal(player.showStemMixer.value, false)
+  assert.equal(requests.length, 0)
+})

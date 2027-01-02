@@ -45,7 +45,7 @@ export async function fetchVideoRenderStatus(jobId) {
   if (!token) {
     throw new Error(t('common.needLogin'))
   }
-  const res = await fetch(`${API_CONFIG.BASE_URL}/api/video/render/${jobId}`, {
+  const res = await fetch(`${API_CONFIG.BASE_URL}/api/video/render/${encodeURIComponent(jobId)}`, {
     method: 'GET',
     headers: authHeaders()
   })
@@ -61,15 +61,23 @@ export async function fetchVideoRenderStatus(jobId) {
  * @param {string} jobId
  * @param {string} filename
  */
-export async function downloadVideoRenderFile(jobId, filename) {
-  const res = await fetch(`${API_CONFIG.BASE_URL}/api/video/render/${jobId}/download`, {
+export async function downloadVideoRenderFile(jobId, filename, stillCurrent = () => true) {
+  if (!stillCurrent()) return
+  const res = await fetch(`${API_CONFIG.BASE_URL}/api/video/render/${encodeURIComponent(jobId)}/download`, {
     method: 'GET'
   })
   if (!res.ok) {
     const data = await parseJson(res)
     throw new Error(data.message || t('api.downloadFailed', { status: res.status }))
   }
+  if (!stillCurrent()) return
+  const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (res.status !== 200 || type !== 'video/mp4') {
+    throw new Error(t('api.downloadFailed', { status: res.status }))
+  }
   const blob = await res.blob()
+  if (!stillCurrent()) return
+  if (!blob.size) throw new Error(t('api.downloadFailed', { status: res.status }))
   const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

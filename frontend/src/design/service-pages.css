@@ -1,0 +1,60 @@
+/* 仅作用于用户服务页，保留工具、下载落地页和原生回跳的独立布局。 */
+:root[data-quiet-tide] main[data-page] {
+  --service-gap: clamp(16px, 2vw, 28px);
+  overflow-wrap: anywhere;
+}
+main[data-page] .account-access {
+  width: min(100%, 560px);
+  margin-inline: auto;
+  padding: clamp(36px, 12vh, 120px) var(--n-content-gutter);
+}
+main[data-page] .account-access p {
+  display: flex;
+  align-items: center;
+  gap: var(--n-space-2);
+  color: var(--n-text-muted);
+  margin-block: var(--n-space-4) var(--n-space-6);
+}
+main[data-page] .account-access .n-btn + .n-btn { margin-inline-start: var(--n-space-2); }
+main[data-page] .n-page:not(.n-page--centered) { padding-block: var(--service-gap) var(--n-space-12); }
+main[data-page] :is(.n-page__header, .upload, .vip, .report, .lx-hero, .lyrics-tool, .doc) {
+  gap: var(--service-gap);
+  min-width: 0;
+}
+main[data-page] :is(.n-page__heading, .n-card, .doc__main, .profile__ident, .notice__body,
+  .vip__main, .upload__form, .report__intro, .lyrics-tool__hero-copy, .hero__copy) {
+  min-width: 0;
+  max-width: 100%;
+}
+main[data-page] h1 { font: var(--n-type-page); text-wrap: balance; }
+main[data-page] :is(.about-h2, .side-title, .downloads__title) { font: var(--n-type-section); }
+main[data-page] :is(.notice__empty, .state--error, .report-audio, .vip__err, .state-detail) {
+  font: var(--n-type-title);
+  text-align: center;
+}
+main[data-page] :is([role="alert"], .report-audio) .n-btn { margin-block-start: var(--n-space-3); }
+main[data-page] :is(.tabs, .toolbar, .err__actions, .native-sso__actions, .lx-hero__actions) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+main[data-page] :is(input, textarea, select) { min-width: 0; max-width: 100%; }
+main[data-page] :is(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--n-accent);
+  outline-offset: 2px;
+}
+main[data-page] :is(.n-btn, .tabs__item) { height: auto; min-height: var(--n-tap-min); white-space: normal; }
+main[data-page] .n-btn--round { aspect-ratio: 1; }
+main[data-page] .n-card:not(.n-card--glass) { border-color: var(--n-line); }
+@media (max-width: 640px) {
+  main[data-page] .n-page__header { align-items: flex-start; flex-wrap: wrap; }
+  main[data-page] :is(.profile__email, .notice__title, .vip__heading, .hero__title) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  main[data-page] .account-access .n-btn { width: 100%; }
+  main[data-page] .account-access .n-btn + .n-btn { margin: var(--n-space-2) 0 0; }
+  main[data-page] .n-card { padding-inline: var(--n-space-4); }
+}
+@media (forced-colors: active) {
+  main[data-page] :focus-visible { outline-color: Highlight !important; }
+}

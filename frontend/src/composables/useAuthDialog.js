@@ -1,3 +1,4 @@
+import { requestDeadline } from '@/utils/requestDeadline.js'
 /**
  * useAuthDialog —— 全局登录弹窗开关
  * ------------------------------------------------------------
@@ -8,29 +9,37 @@ import API_CONFIG from '@/config/apiConfig.js'
 
 const isOpen = ref(false)
 const initialTab = ref('login')
-let redirecting = false
+const authFailed = ref(false)
+const redirecting = ref(false)
+let retryPath = ''
+
+function retryLogin() {
+  return openAuthDialog(initialTab.value, retryPath)
+}
 
 /** 直接跳转 NekoAuth；tab='register' 时打开 Auth 注册页。 */
 export async function openAuthDialog(tab = 'login', returnToOverride = '') {
-  if (redirecting || typeof window === 'undefined') return
-  redirecting = true
+  if (redirecting.value || typeof window === 'undefined') return
+  redirecting.value = true
+  authFailed.value = false
   initialTab.value = tab === 'register' ? 'register' : 'login'
   isOpen.value = false
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  const safeOverride = typeof returnToOverride === 'string'
-    && returnToOverride.startsWith('/')
-    && !returnToOverride.startsWith('//')
-    ? returnToOverride
-    : ''
-  const returnTo = safeOverride
-    || (current.startsWith('/sso/') ? '/' : current)
+  // 登录路由本身会再次发起跳转，回调不能落回这些入口。
+  const returnTo = [returnToOverride, current].find(path =>
+    typeof path === 'string' && /^\/(?!\/)/.test(path) && !/[\\\u0000-\u001f]/.test(path)
+    && !/^\/(?:login|register|sso)(?:[/?#]|$)/i.test(new URL(path, window.location.origin).pathname)
+  ) || '/'
+  retryPath = returnTo
+  const deadline = requestDeadline(10000)
   try {
+    const { signal } = deadline
     const response = tab === 'register'
       ? await fetch(`${API_CONFIG.BASE_URL}/api/user/sso/portal-url?target=register`, {
-          cache: 'no-store',
+          signal, cache: 'no-store',
         })
       : await fetch(`${API_CONFIG.BASE_URL}/api/user/sso/login-entry`, {
-          method: 'POST',
+          signal, method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ client: 'web', returnTo: returnTo || '/' }),
           cache: 'no-store',
@@ -42,18 +51,23 @@ export async function openAuthDialog(tab = 'login', returnToOverride = '') {
       return
     }
   } catch {
-    /* 失败时回到 Auth 登录入口 */
+    // 错误只展示本地化提示，不回显认证响应或回跳参数。
+  } finally {
+    deadline.dispose()
+    redirecting.value = false
   }
-  redirecting = false
+  authFailed.value = true
 }
 
 export function closeAuthDialog() {
+  authFailed.value = false
   isOpen.value = false
 }
 
 export function useAuthDialog() {
   return {
     isOpen: readonly(isOpen),
+    authFailed: readonly(authFailed), redirecting: readonly(redirecting), retryLogin,
     initialTab: readonly(initialTab),
     openAuthDialog,
     closeAuthDialog,

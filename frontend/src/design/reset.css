@@ -186,7 +186,7 @@ summary {
 }
 
 /* ===== 尊重系统减弱动效偏好 ===== */
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   *,
   *::before,
   *::after {

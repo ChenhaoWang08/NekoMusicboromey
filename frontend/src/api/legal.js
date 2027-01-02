@@ -1,3 +1,4 @@
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import API_CONFIG from '@/config/apiConfig.js'
 import { DEFAULT_LOCALE, LOCALE_ENTRIES } from '@/i18n/locales/index.js'
 
@@ -24,8 +25,16 @@ function requireAdminToken() {
  * @returns {Promise<{schema:string, revision:string, privacyPolicy:object, userAgreement:object}>}
  */
 export async function fetchLegalDocuments() {
-  const res = await fetch(`${API_CONFIG.BASE_URL}/api/legal/documents`)
-  return readJson(res)
+  const deadline = requestDeadline(10000)
+  try {
+    const res = await fetch(`${API_CONFIG.BASE_URL}/api/legal/documents`, { signal: deadline.signal })
+    if (!res.ok || !/json/i.test(res.headers.get('content-type') || '')) {
+      throw Object.assign(new Error(), { status: res.status })
+    }
+    return await readJson(res)
+  } finally {
+    deadline.dispose()
+  }
 }
 
 /**

@@ -64,10 +64,11 @@ const showClear = computed(
 )
 
 // 非 class/style 的属性透传到内部控件
-const innerAttrs = computed(() => {
+// useAttrs 不提供响应式依赖，每次渲染直接读取最新的 ARIA 状态。
+function innerAttrs() {
   const { class: _c, style: _s, ...rest } = attrs
   return rest
-})
+}
 
 function clear() {
   model.value = ''
@@ -103,7 +104,7 @@ function onEnter(e) {
       :placeholder="placeholder"
       :disabled="disabled"
       :rows="rows"
-      v-bind="innerAttrs"
+      v-bind="innerAttrs()"
     />
     <input
       v-else
@@ -113,7 +114,7 @@ function onEnter(e) {
       :type="actualType"
       :placeholder="placeholder"
       :disabled="disabled"
-      v-bind="innerAttrs"
+      v-bind="innerAttrs()"
       @keyup.enter="onEnter"
     />
 

@@ -4,19 +4,18 @@ import SearchText from '@/components/SearchText.vue'
 import { versions } from '@/utils/searchDisplay.js'
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { fallbackCover } from '@/utils/coverFallback.js'
 import API_CONFIG from '@/config/apiConfig.js'
-import { resolveMediaUrl } from '@/utils/mediaUrl.js'
-import { downloadTicket, downloadStillCurrent, rememberDownload } from '@/localLibrary/runtime.js'
+import { downloadTrack } from '@/utils/trackDownload.js'
 import NIcon from '@/icons/NIcon.vue'
-import QualityBadge from '@/components/QualityBadge.vue'
+import TrackRow from '@/components/TrackRow.vue'
 import { NButton, NCard, NSkeleton } from '@/ui'
-import { PageShell, AmbientBackdrop } from '@/layouts'
+import { PageShell } from '@/layouts'
 import { useSearchResults } from '@/composables/useSearchResults'
 import { useToast } from '@/composables/useToast'
 import { playTrack, playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
-import NowPlayingTag from '@/components/NowPlayingTag.vue'
 import { t } from '@/i18n'
-import { musicCoverUrl } from '@/utils/coverImage'
+import TrackListSkeleton from '@/components/TrackListSkeleton.vue'
 
 const toast = useToast()
 const route = useRoute()
@@ -54,16 +53,12 @@ const visibleRows = computed(() => {
   if (selectedGroup.value) return current.value.rows.map(result => ({ result }))
   return grouped.value.flatMap(group => {
     const others = expanded.value.has(group.key)
-      ? group.rows.filter(row => row.id !== group.primary.id).map(result => ({ result, alternate: true }))
+      ? group.rows.filter(row => row.id !== group.primary.id).map(result => ({ result }))
       : []
     return [{ result: group.primary, group }, ...others]
   })
 })
 const queue = computed(() => visibleRows.value.map(row => row.result))
-function durationText(seconds) {
-  if (!seconds) return ''
-  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
-}
 const tabs = computed(() => [
   { key: 'tracks', label: t('search.tabTracks'), icon: 'music', count: musicResults.value.length },
   { key: 'playlists', label: t('search.tabPlaylists'), icon: 'list-music', count: playlistResults.value.length },
@@ -71,18 +66,30 @@ const tabs = computed(() => [
   { key: 'albums', label: t('search.albums'), icon: 'music', count: pages.albums.rows.length },
 ])
 
+function navigateTabs(event) {
+  const buttons = [...event.currentTarget.querySelectorAll('[role="tab"]')]
+  const index = buttons.indexOf(event.target)
+  if (index < 0) return
+  const positions = {
+    ArrowRight: (index + 1) % buttons.length,
+    ArrowLeft: (index + buttons.length - 1) % buttons.length,
+    Home: 0, End: buttons.length - 1,
+  }
+  const next = positions[event.key]
+  if (!Number.isInteger(next)) return
+  event.preventDefault()
+  buttons[next].focus()
+  selectTab(tabs.value[next].key)
+}
+
 const goPlaylist = (pl) => router.push(`/playlist/${pl.id}`)
 
 const playlistCoverUrl = (pl) => {
   const u = pl.firstMusicCover
-  if (!u) return `${API_CONFIG.BASE_URL}/api/music/cover/0`
+  if (!u) return '/logo.svg'
   if (typeof u === 'string' && u.startsWith('http')) return u
   const path = typeof u === 'string' && u.startsWith('/') ? u : `/${u}`
   return `${API_CONFIG.BASE_URL}${path}`
-}
-
-const trackCoverUrl = (m) => {
-  return musicCoverUrl(m)
 }
 
 /** 播放器只认识这些字段，顺便把搜索结果/艺人结果的差异抹平 */
@@ -118,48 +125,7 @@ function playFromResult(result, list) {
   playTracks(tracks.map(toTrack), index >= 0 ? index : 0)
 }
 
-function mapContentTypeToExtension(contentType) {
-  const type = contentType.toLowerCase()
-  if (type.includes('flac')) return 'flac'
-  if (type.includes('wav')) return 'wav'
-  if (type.includes('ogg')) return 'ogg'
-  if (type.includes('aac')) return 'aac'
-  if (type.includes('m4a') || type.includes('mp4')) return 'm4a'
-  if (type.includes('wma')) return 'wma'
-  if (type.includes('ape')) return 'ape'
-  if (type.includes('mpeg') || type.includes('mp3')) return 'mp3'
-  return 'mp3'
-}
-
-async function downloadMusic(result) {
-  const localTicket = downloadTicket()
-  if (result?.playable === false) {
-    toast.error(t('player.notPlayable'))
-    return
-  }
-  try {
-    const mediaUrl = await resolveMediaUrl(result.id)
-    const response = await fetch(mediaUrl)
-    if (!response.ok) throw new Error(t('track.downloadFailed'))
-    const blob = await response.blob()
-    if (!downloadStillCurrent(localTicket)) return
-    const contentType = response.headers.get('Content-Type') || 'audio/mpeg'
-    const extension = mapContentTypeToExtension(contentType)
-
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${result.title}.${extension}`
-    document.body.appendChild(link)
-    link.click()
-    rememberDownload(localTicket, result, link.download)
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-  } catch (error) {
-    console.error('下载音乐失败:', error)
-    toast.error(t('track.downloadFailed'))
-  }
-}
+const downloadMusic = track => downloadTrack(track, toast)
 
 const isLoggedIn = () => !!getToken()
 const isFavorite = (musicId) => favoriteMusicIds.value.has(musicId)
@@ -178,6 +144,7 @@ async function toggleFavorite(result) {
         headers: { Authorization: token },
       })
       const data = await response.json()
+      if (getToken() !== token) return
       if (data.success) {
         favoriteMusicIds.value.delete(result.id)
         toast.success(t('player.unfavoriteSuccess'))
@@ -196,6 +163,7 @@ async function toggleFavorite(result) {
         body: JSON.stringify({ musicId: result.id }),
       })
       const data = await response.json()
+      if (getToken() !== token) return
       if (data.success) {
         favoriteMusicIds.value.add(result.id)
         toast.success(t('player.favoriteSuccess'))
@@ -210,13 +178,15 @@ async function toggleFavorite(result) {
 }
 
 async function fetchFavorites() {
-  if (!isLoggedIn()) return
+  const token = getToken()
+  if (!token) return
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites`, {
       method: 'GET',
-      headers: { Authorization: getToken() },
+      headers: { Authorization: token },
     })
     const data = await response.json()
+    if (getToken() !== token) return
     if (data.success) {
       favoriteMusicIds.value = new Set(data.favorites.map((m) => m.id))
     }
@@ -226,15 +196,13 @@ async function fetchFavorites() {
 }
 
 function handleImageError(event) {
-  event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
+  fallbackCover(event.target)
 }
 
 onMounted(fetchFavorites)
 </script>
 
 <template>
-  <AmbientBackdrop />
-
   <PageShell width="default">
     <!-- 页头 -->
     <header class="head">
@@ -259,25 +227,7 @@ onMounted(fetchFavorites)
           <NSkeleton width="20" height="20" radius="6" />
         </span>
       </div>
-      <div class="list" aria-hidden="true">
-        <article v-for="i in 6" :key="i" class="row">
-          <NSkeleton width="48" height="48" radius="var(--n-radius-sm)" />
-          <div class="row__info search-skeleton__info">
-            <NSkeleton :width="i % 2 ? '46%' : '38%'" height="24" />
-            <NSkeleton :width="i % 3 ? '30%' : '24%'" height="21" />
-            <NSkeleton :width="i % 2 ? '52%' : '42%'" height="19" />
-          </div>
-          <div class="row__actions">
-            <NSkeleton
-              v-for="a in 3"
-              :key="a"
-              width="38"
-              height="30"
-              radius="var(--n-radius-control)"
-            />
-          </div>
-        </article>
-      </div>
+      <TrackListSkeleton :rows="6" :show-index="false" :cover="40" :actions="4" compact dense icon-actions />
       <span class="n-visually-hidden">{{ $t('search.searching') }}</span>
     </div>
 
@@ -306,12 +256,13 @@ onMounted(fetchFavorites)
 
     <!-- 结果 -->
     <template v-else>
-      <div class="tabs" role="tablist" :aria-label="$t('search.tabsAria')">
+      <div class="tabs" role="tablist" @keydown="navigateTabs" :aria-label="$t('search.tabsAria')">
         <button
           v-for="t in tabs"
           :key="t.key"
           type="button"
           role="tab"
+          :tabindex="tab === t.key ? 0 : -1"
           class="tabs__btn"
           :class="{ 'tabs__btn--active': tab === t.key }"
           :aria-selected="tab === t.key"
@@ -332,62 +283,21 @@ onMounted(fetchFavorites)
       </p>
       <div v-else-if="tab === 'tracks' || selectedGroup" class="list">
         <p v-if="!current.rows.length" class="list__empty">{{ $t('search.noTracks') }}</p>
-        <article
-          v-for="{ result, group, alternate } in visibleRows"
+        <TrackRow
+          v-for="{ result, group } in visibleRows"
           v-else
           :key="'m-' + result.id"
-          class="row"
-          :class="{ 'row--disabled': result.playable === false }"
-        >
-          <img
-            :src="trackCoverUrl(result)"
-            :alt="result.title"
-            class="row__cover"
-            loading="lazy"
-            decoding="async"
-            @error="handleImageError"
-          />
-          <button
-            type="button"
-            class="row__info"
-            :aria-label="$t('home.playAria', { title: result.title })"
-            @click="playFromResult(result, queue)"
-          >
-            <span class="row__title">
-              <SearchText class="row__title-text" :text="result.title" :query="searchQuery" :initials="result.matchKind === 'initials'" />
-              <NowPlayingTag v-if="isCurrentMusic(result.id)" />
-              <QualityBadge :quality="result.maxQuality" />
-              <span v-if="result.playable === false" class="row__restricted">{{ $t('player.notPlayable') }}</span>
-              <NIcon v-if="result.lrc" name="file-text" :size="13" class="row__lyric" />
-            </span>
-            <span class="row__meta">{{ result.artist }}</span>
-            <span class="row__sub">{{ result.album || $t('common.unknownAlbum') }}</span>
-            <span v-if="result.matchKind" class="match-kind">{{ $t('search.reason.' + result.matchKind) }}</span>
-            <SearchText v-if="result.excerpt" class="excerpt" :text="result.excerpt" :query="searchQuery" />
-            <span v-if="alternate || group?.rows.length > 1" class="row__sub">#{{ result.id }} · {{ durationText(result.duration) }}</span>
-          </button>
-          <NButton v-if="group?.rows.length > 1" size="sm" variant="secondary"
-            :aria-expanded="expanded.has(group.key)" @click="toggleVersions(group.key)">
-            {{ expanded.has(group.key) ? $t('search.collapse') : $t('search.versions', { count: group.rows.length }) }}
-          </NButton>
-          <div class="row__actions">
-            <NButton
-              size="sm"
-              :variant="isCurrentMusic(result.id) ? 'primary' : 'secondary'"
-              :icon="isCurrentMusic(result.id) ? 'volume-2' : 'play'"
-              :title="isCurrentMusic(result.id) ? $t('nowPlaying.label') : $t('track.play')"
-              @click="playFromResult(result, queue)"
-            />
-            <NButton
-              size="sm"
-              :variant="isFavorite(result.id) ? 'primary' : 'secondary'"
-              icon="heart"
-              :title="isFavorite(result.id) ? $t('track.unfavorite') : $t('track.favorite')"
-              @click="toggleFavorite(result)"
-            />
-            <NButton size="sm" variant="secondary" icon="download" :title="$t('track.download')" @click="downloadMusic(result)" />
-          </div>
-        </article>
+          :track="result"
+          :query="searchQuery"
+          :active="isCurrentMusic(result.id)"
+          :favorite="isFavorite(result.id)"
+          :versions="group?.rows.length"
+          :expanded="group && expanded.has(group.key)"
+          @versions="toggleVersions(group.key)"
+          @play="playFromResult(result, queue)"
+          @favorite="toggleFavorite"
+          @download="downloadMusic"
+        />
       </div>
 
       <!-- 歌单 -->
@@ -439,8 +349,6 @@ onMounted(fetchFavorites)
 </template>
 
 <style scoped>
-.match-kind { color: var(--n-accent-strong); font-size: var(--n-text-xs); }
-.excerpt { color: var(--n-text-muted); overflow-wrap: anywhere; font-size: var(--n-text-sm); }
 .more { display: flex; flex-wrap: wrap; gap: var(--n-space-2); justify-content: center;
   align-items: center; margin-block: var(--n-space-4); font-size: var(--n-text-sm); }
 
@@ -537,6 +445,7 @@ onMounted(fetchFavorites)
   gap: var(--n-space-2);
   flex: 1 1 auto;
   justify-content: center;
+  min-height: var(--n-tap-min);
   padding: 9px var(--n-space-4);
   border-radius: var(--n-radius-xs);
   color: var(--n-text-muted);
@@ -552,6 +461,11 @@ onMounted(fetchFavorites)
   }
 }
 
+.tabs__btn:focus-visible, .row__info:focus-visible {
+  outline: var(--n-focus-ring);
+  outline-offset: -2px;
+}
+
 .tabs__btn--active {
   background: var(--n-accent-soft);
   color: var(--n-accent-strong);
@@ -561,10 +475,6 @@ onMounted(fetchFavorites)
   cursor: default;
 }
 
-.search-skeleton__info {
-  gap: 2px;
-}
-
 .tabs__count {
   display: inline-grid;
   place-items: center;
@@ -572,20 +482,21 @@ onMounted(fetchFavorites)
   height: 20px;
   padding: 0 6px;
   border-radius: var(--n-radius-xs);
-  background: rgba(120, 220, 232, 0.12);
+  background: var(--n-bg-soft);
   font-size: var(--n-text-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .tabs__btn--active .tabs__count {
-  background: rgba(95, 208, 224, 0.22);
+  background: var(--n-bg-elevated);
 }
 
 /* ===== 列表 ===== */
 .list {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--n-space-2);
+  gap: 0;
 }
 
 .list__empty {
@@ -601,9 +512,8 @@ onMounted(fetchFavorites)
   align-items: center;
   gap: var(--n-space-4);
   padding: var(--n-space-3) var(--n-space-4);
-  border: 1px solid var(--n-line);
-  border-radius: var(--n-radius-lg);
-  background: var(--n-surface);
+  border-bottom: 1px solid var(--n-line);
+  background: transparent;
   transition: border-color var(--n-duration-fast) var(--n-ease), background var(--n-duration-fast) var(--n-ease);
 }
 
@@ -646,26 +556,6 @@ onMounted(fetchFavorites)
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.row__lyric {
-  flex: none;
-  color: var(--n-accent);
-}
-
-.row--disabled {
-  opacity: 0.55;
-}
-
-.row--disabled .row__cover {
-  filter: grayscale(1);
-}
-
-.row__restricted {
-  flex: none;
-  color: var(--n-warning);
-  font-size: var(--n-text-xs);
-  font-weight: var(--n-weight-medium);
 }
 
 .row__meta {

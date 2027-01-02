@@ -60,8 +60,8 @@
         </div>
       </section>
 
-      <div v-if="loading" class="state state--loading">
-        <div class="state__spinner" aria-hidden="true" />
+      <div v-if="loading" class="state state--loading" role="status" aria-busy="true">
+        <NSpinner />
         <p class="state__text">{{ $t('download.loading') }}</p>
       </div>
 
@@ -71,6 +71,7 @@
           <path d="M12 8v4M12 16h.01" stroke-width="2" stroke-linecap="round" />
         </svg>
         <p class="state__text">{{ error }}</p>
+        <NButton icon="refresh" @click="fetchVersionInfo">{{ $t('common.retry') }}</NButton>
       </div>
 
       <template v-else>
@@ -329,7 +330,7 @@
 import { ref, onMounted, computed } from 'vue'
 import axios from 'axios'
 import API_CONFIG from '@/config/apiConfig.js'
-import { NButton, NTag } from '@/ui'
+import { NButton, NTag, NSpinner } from '@/ui'
 import { PageShell, AmbientBackdrop } from '@/layouts'
 import { t } from '@/i18n'
 
@@ -372,13 +373,16 @@ const detectPlatform = () => {
 }
 
 const fetchVersionInfo = async () => {
+  loading.value = true
+  error.value = ''
   try {
     const response = await axios.get(`${API_CONFIG.BASE_URL}/version`, {
       timeout: 5000
     })
+    if (!response.data || typeof response.data !== 'object' || Array.isArray(response.data)
+      || !(response.data.pc || response.data.updateUrl || response.data.ver)) throw new Error()
     versionInfo.value = response.data
-  } catch (err) {
-    console.error('获取版本信息失败:', err)
+  } catch {
     error.value = t('download.loadFailed')
   } finally {
     loading.value = false

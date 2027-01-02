@@ -8,13 +8,13 @@ const newId = () => globalThis.crypto.randomUUID()
 
 export class LocalProfileController {
   constructor({ serverKey, api, store = new LocalLibraryStore(), storage = globalThis.localStorage,
-    getToken, hasAuthHint = () => false, clock = Date.now, id = newId, onChange = () => {} }) {
+    getToken, hasAuthHint = () => false, clock = Date.now, id = newId, onChange = () => {}, onRemoteSync = () => {} }) {
     this.serverKey = makeScope(serverKey, GUEST).serverKey
     this.prefix = `neko.lfml.v1:${this.serverKey}:`
     this.api = api; this.store = store; this.storage = storage; this.getToken = getToken
-    this.hasAuthHint = hasAuthHint; this.clock = clock; this.id = id; this.onChange = onChange
+    this.hasAuthHint = hasAuthHint; this.clock = clock; this.id = id; this.onChange = onChange; this.onRemoteSync = onRemoteSync
     this.session = null; this.lastToken = undefined; this.version = 0; this.active = false
-    this.localRead = 0; this.transition = null; this.loginPromise = null; this.displayedPointer = null
+    this.downloadRead = 0; this.localRead = 0; this.transition = null; this.loginPromise = null; this.displayedPointer = null
     this.state = { mode: 'pending', data: emptySnapshot(), error: '', busy: false, version: 0 }
   }
   get pointerKey() { return `${this.prefix}retained` }
@@ -49,7 +49,7 @@ export class LocalProfileController {
       (!!ticket.token || (ticket.mode === this.state.mode && ticket.pointer === this.get(this.pointerKey) && !this.hasAuthHint()))
   }
   context(s, extraGuard = () => true) {
-    return { token: s.token, signal: s.aborter.signal, guard: () => this.current(s) && extraGuard() }
+    return { token: s.token, ownerId: s.scope?.ownerId, signal: s.aborter.signal, guard: () => this.current(s) && extraGuard() }
   }
   async start() { this.active = true; return this.refreshIdentity() }
   stop() { this.active = false; this.disposeSession(); this.clearView(); this.store.close() }
@@ -74,7 +74,8 @@ export class LocalProfileController {
       this.publish({ mode: 'blocked', error: 'storage' }); return
     }
     const s = { token, scope: null, aborter: new AbortController(), jobs: new Map(),
-      revisions: new Map(), latest: new Map(), failed: new Set() }
+      seen: new Map([...sections, 'downloads'].map(key => [key, this.get(this.revisionKey(key))])),
+      revisions: new Map(), latest: new Map(), refreshed: new Map(), failed: new Set() }
     this.session = s
     const run = (async () => {
       try {
@@ -85,9 +86,15 @@ export class LocalProfileController {
         try { data = await this.store.read(s.scope, this.context(s)) }
         catch (e) { if (isAbort(e)) return; this.publish({ error: 'storage' }) }
         if (!this.current(s)) return
+        // 持久化的写入顺序与本次会话的刷新时间分开，避免系统时钟回拨后旧快照长期胜出。
+        for (const section of sections) {
+          const at = data[section + 'At']
+          if (Number.isSafeInteger(at) && at > (s.latest.get(section) || 0)) s.latest.set(section, at)
+        }
         this.publish({ mode: 'online', data })
         // Independent, atomically replaced sections; an incomplete playlist refresh cannot wipe favorites.
         await this.syncAll(s)
+        if (this.current(s)) await this.refreshDownloads(s)
       } catch (e) {
         if (this.current(s) && !isAbort(e)) this.publish({ mode: 'blocked', error: 'verify' })
       }
@@ -133,9 +140,31 @@ export class LocalProfileController {
     await this.refreshIdentity()
     const s = this.capture()
     if (!s) return
-    for (const section of sections) if (this.clock() - (this.state.data[`${section}At`] || 0) > maxAge) {
-      await this.sync(section, s)
+    for (const section of sections) {
+      const last = s.refreshed.get(section)
+      const age = this.clock() - last
+      const missed = s.seen.get(section) !== this.get(this.revisionKey(section))
+      if (missed || s.failed.has(section) || last == null || age < 0 || age > maxAge) await this.sync(section, s)
     }
+    await this.refreshDownloads(s)
+  }
+  async refreshDownloads(s = this.capture()) {
+    if (!this.current(s) || !s.scope) return
+    const revision = this.get(this.revisionKey('downloads'))
+    if (revision === s.seen.get('downloads')) return
+    try {
+      await this.readDownloads(s.scope, s, () => this.current(s), revision)
+    } catch (error) {
+      if (this.current(s) && !isAbort(error)) this.publish({ error: 'storage' })
+    }
+  }
+  async readDownloads(scope, session, guard, revision) {
+    const read = ++this.downloadRead
+    const options = { guard, signal: session?.aborter.signal }
+    const downloads = await this.store.readDownloads(scope, options)
+    if (!guard() || read !== this.downloadRead) return
+    session?.seen.set('downloads', revision)
+    this.publish({ data: { ...this.state.data, downloads } })
   }
   async sync(section, s = this.capture()) {
     if (!sections.includes(section) || !s?.scope || !this.current(s)) return false
@@ -156,13 +185,27 @@ export class LocalProfileController {
           const items = await this.api[section](ctx)
           if (!this.current(s)) return false
           if (!sameRevision()) continue
-          try { await this.store.replace(s.scope, section, items, { ...this.context(s, sameRevision), startedAt }) }
+          let replaced
+          try { replaced = await this.store.replace(s.scope, section, items, { ...this.context(s, sameRevision), startedAt }) }
           catch (e) { if (isAbort(e) && this.current(s) && !sameRevision()) continue; throw e }
           if (!this.current(s)) return false
           if (!sameRevision()) continue
           const data = await this.store.read(s.scope, this.context(s))
+          // 回读期间也可能确认新写入。当前标签的 confirmedMutation 会在本任务结束后重读。
+          if (!this.current(s) || (s.revisions.get(section) || 0) !== localRevision) return false
+          if (!sameRevision()) continue
+          // 其他分区可能已经在回读期间完成写入，不能用整份旧快照替换当前视图。
+          const at = section + 'At'
+          s.latest.set(section, Math.max(startedAt, data[at]))
+          // 其他标签已有更新的写入顺序。只重新读取云端，绝不重放业务写入。
+          if (replaced === false) continue
+          const remote = s.seen.get(section) !== revision
+          s.seen.set(section, revision)
+          s.refreshed.set(section, this.clock())
           s.failed.delete(section)
-          if (this.current(s)) this.publish({ data, error: s.failed.size ? 'sync' : '' })
+          this.publish({ data: { ...this.state.data, [section]: data[section], [at]: data[at] },
+            error: s.failed.size ? 'sync' : '' })
+          if (remote && this.current(s)) this.onRemoteSync(section)
           return true
         }
         s.failed.add(section)
@@ -189,7 +232,8 @@ export class LocalProfileController {
     if (!s.scope && this.loginPromise) await this.loginPromise
     if (!this.current(s) || !s.scope) return false
     s.revisions.set(section, (s.revisions.get(section) || 0) + 1)
-    this.set(this.revisionKey(section), this.id())
+    const revision = this.id()
+    if (this.set(this.revisionKey(section), revision)) s.seen.set(section, revision)
     // Wait for an in-flight refresh to settle and then ensure a fresh read for the committed mutation.
     if (s.jobs.has(section)) await s.jobs.get(section)
     return this.sync(section, s)
@@ -204,8 +248,11 @@ export class LocalProfileController {
       await this.store.addDownload(scope, { downloadId: this.id(), track: cleanTrack(track), filename,
         startedAt: this.clock(), state: 'initiated' }, { guard, signal: session?.aborter.signal })
       if (guard()) {
-        const data = await this.store.read(scope, { guard, signal: session?.aborter.signal })
-        if (guard()) this.publish({ data })
+        // 只广播随机版本号，不把曲目信息、文件名或账号写入共享通知。
+        const key = this.revisionKey('downloads')
+        const revision = this.id()
+        const saved = this.set(key, revision)
+        await this.readDownloads(scope, session, guard, saved ? revision : this.get(key))
       }
       return true
     } catch (e) { if (guard() && !isAbort(e)) this.publish({ error: 'storage' }); return false }

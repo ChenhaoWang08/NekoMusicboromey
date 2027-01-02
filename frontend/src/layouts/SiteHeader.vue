@@ -2,7 +2,7 @@
 /**
  * SiteHeader —— 全站顶栏（由旧 SearchHeader 改造）
  * ------------------------------------------------------------
- * 组成：Logo + 搜索（防抖下拉）+ 用户区。
+ * 组成：Logo + 搜索（联想下拉）+ 用户区。
  * 设计：黑偏青 + 圆角矩形；不使用高亮条。
  * 行为契约（保持与旧实现一致，勿随意改动）：
  *  - localStorage：userToken（用户资料只在内存中，不落盘）
@@ -12,14 +12,16 @@
  */
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { openAuthDialog } from '@/composables/useAuthDialog'
+import { nextSuggestion } from '@/utils/searchDisplay.js'
 import { useRouter } from 'vue-router'
-import API_CONFIG from '@/config/apiConfig.js'
+import { fallbackCover } from '@/utils/coverFallback.js'
 import SearchText from '@/components/SearchText.vue'
 import { useSearchSuggestions } from '@/composables/useSearchSuggestions.js'
 import NIcon from '@/icons/NIcon.vue'
 import { NInput, NButton, NSkeleton, NModal } from '@/ui'
-import { locale } from '@/i18n'
-import { beginLocalLibraryLogout, finishLocalLibraryLogout, refreshLocalLibraryIdentity, localLibraryState } from '@/localLibrary/runtime.js'
+import { readAuthSessionHint, markSigningOut } from '@/utils/sessionGuard.js'
+import { locale, t } from '@/i18n'
+import { beginLocalLibraryLogout, finishLocalLibraryLogout, refreshLocalLibraryIdentity, localLibraryIdentityVersion, localLibraryState } from '@/localLibrary/runtime.js'
 import LocaleSwitcher from '@/components/LocaleSwitcher.vue'
 import { playTrack, playTracks, isCurrentMusic } from '@/composables/usePlaybackBridge'
 import { logoutUserGlobally } from '@/api/session.js'
@@ -35,6 +37,7 @@ import {
   syncNotificationStream,
 } from '@/api/notifications.js'
 
+defineProps({ workspace: Boolean, compact: Boolean })
 const router = useRouter()
 const showLocalLogout = ref(false)
 const logoutLabel = (zh, en) => String(locale.value).toLowerCase().startsWith('en') ? en : zh
@@ -44,6 +47,29 @@ const searchRoot = ref(null)
 const searchPanel = ref(null)
 const { suggestionState, suggestions, displayedQuery, beginRefresh, cancelSuggestions, onSearchInput } =
   useSearchSuggestions(() => localStorage.getItem('userToken'))
+
+watch(localLibraryIdentityVersion, () => {
+  cancelSuggestions()
+  searchQuery.value = ''
+}, { flush: 'sync' })
+
+const activeIndex = ref(-1)
+watch([suggestionState, suggestions], () => { activeIndex.value = -1 }, { flush: 'sync' })
+watch(() => router.currentRoute.value.fullPath, () => {
+  cancelSuggestions()
+  const route = router.currentRoute.value
+  if (route.name === 'search') {
+    const q = route.query.q
+    searchQuery.value = (Array.isArray(q) ? q[0] : q) || ''
+  }
+}, { immediate: true })
+
+function moveSuggestion(event, step) {
+  if (event.isComposing || event.keyCode === 229 || suggestionState.value !== 'done') return
+  event.preventDefault()
+  activeIndex.value = nextSuggestion(suggestions.value, activeIndex.value, step)
+  searchPanel.value?.querySelectorAll('.search-panel__item')[activeIndex.value]?.scrollIntoView({ block: 'nearest' })
+}
 
 watch(suggestions, () => {
   if (searchPanel.value) searchPanel.value.scrollTop = 0
@@ -64,7 +90,8 @@ const nickname = ref('')
 
 function initializeUserState() {
   const token = localStorage.getItem('userToken')
-  isLoggedIn.value = token !== null && token !== undefined
+  isLoggedIn.value = !!token
+  if (showLocalLogout.value && !sameLogoutSession()) showLocalLogout.value = false
 
   // 用户资料只放在内存里（不落盘），由 main.js 启动时用 /api/user/info 拉取
   const cached = getUser()
@@ -73,7 +100,8 @@ function initializeUserState() {
 }
 
 function handleStorageChange(event) {
-  if (event.key === 'userToken') {
+  if (!event.key || event.key === 'userToken') {
+    cancelSuggestions()
     // 登录 / 登出 / 换账号：资料只在内存里，Token 变了就重新拉一次
     initializeUserState()
     loadUserInfo()
@@ -132,15 +160,19 @@ function handleAvatarError(event) {
 }
 
 function handleImageError(event) {
-  // 失败后切默认封面，并解除 onerror，避免后端离线时同一地址无限重试。
-  event.target.onerror = null
-  event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
+  fallbackCover(event.target)
 }
 
 function performSearch(event) {
   // 选字时松开 Enter 可能已结束合成，在按下时识别输入法（部分浏览器只标记 229）。
   if (event.isComposing || event.keyCode === 229 || event.repeat || !searchQuery.value.trim()) return
-  const query = searchQuery.value
+  if (activeIndex.value >= 0) return selectResult(suggestions.value[activeIndex.value])
+  showAllResults()
+}
+
+function showAllResults() {
+  const query = searchQuery.value.trim()
+  if (!query) return
   cancelSuggestions()
   // 查询串形式：查询词里的 / 编码成 %2F 在 path 里会被 Jetty 拒绝
   router.push({ name: 'search', query: { q: query } })
@@ -169,10 +201,45 @@ function goToLogin() {
   openAuthDialog('login')
 }
 
+// 确认只对打开弹窗时的身份有效。焦点恢复不重新签发或触发退出。
+const logoutTrigger = ref(null)
+const logoutCancel = ref(null)
+let logoutOwner = null
+let logoutHint = ''
+function sameLogoutSession() {
+  return !!logoutOwner && logoutOwner === localStorage.getItem('userToken') &&
+    logoutHint === readAuthSessionHint()
+}
+function requestLogout() {
+  initializeUserState()
+  if (!isLoggedIn.value || showLocalLogout.value) return
+  logoutOwner = localStorage.getItem('userToken')
+  logoutHint = readAuthSessionHint()
+  showLocalLogout.value = true
+}
+function confirmLogout(keepLocal) {
+  if (!showLocalLogout.value) return
+  if (!sameLogoutSession()) {
+    showLocalLogout.value = false
+    initializeUserState()
+    return
+  }
+  return logout(keepLocal)
+}
+watch(showLocalLogout, open => {
+  if (!open) {
+    logoutOwner = null
+    logoutHint = ''
+  }
+  const target = open ? logoutCancel : logoutTrigger
+  target.value?.$el?.focus?.({ preventScroll: true })
+}, { flush: 'post' })
+
 async function logout(keepLocal = false) {
   showLocalLogout.value = false
   const previousToken = localStorage.getItem('userToken')
   const localTicket = beginLocalLibraryLogout(keepLocal)
+  markSigningOut()
   localStorage.removeItem('userToken')
   localStorage.removeItem('userIdToken')
   clearUser()
@@ -181,11 +248,12 @@ async function logout(keepLocal = false) {
       new StorageEvent('storage', { key: 'userToken', oldValue: previousToken, newValue: null })
     )
   }
-  // 全局退出会跳转 NekoAuth 注销主会话；配置不可用时退回仅吊销当前 access token。
-  const [redirected, localOK] = await Promise.all([logoutUserGlobally(previousToken), finishLocalLibraryLogout(localTicket)])
+  // 先阻止旧会话自动兑换，再等待服务端撤销和本机库操作的独立结果。
+  const [revoked, localOK] = await Promise.all([logoutUserGlobally(previousToken), finishLocalLibraryLogout(localTicket)])
   refreshLocalLibraryIdentity()
-  if (localTicket && !localOK) window.alert(logoutLabel('账号已退出，但本机库操作未能确认完成。个人数据默认隐藏；如需彻底清除请清理站点数据。', 'Signed out, but the device-library operation could not be confirmed. Personal data stays hidden; clear site data if needed.'))
-  if (!redirected) router.push('/')
+  if (localTicket && !localOK) window.alert(logoutLabel('本机登录已清除，但本机库操作未能确认完成。个人数据默认隐藏；如需彻底清除请清理站点数据。', 'Local session cleared, but the device-library operation could not be confirmed. Personal data stays hidden; clear site data if needed.'))
+  if (!revoked) window.alert(t('nav.logoutUnconfirmed'))
+  if (!localStorage.getItem('userToken')) router.push('/')
 }
 
 function handleClickOutside(event) {
@@ -197,8 +265,11 @@ function handleClickOutside(event) {
 onMounted(async () => {
   initializeUserState()
   window.addEventListener('storage', handleStorageChange)
+  window.addEventListener('focus', initializeUserState)
+  window.addEventListener('pageshow', initializeUserState)
   window.addEventListener(USER_VIP_SYNC_EVENT, initializeUserState)
   document.addEventListener('click', handleClickOutside)
+  document.addEventListener('focusin', handleClickOutside)
   // 刷新页面时 Token 仍在 localStorage，但用户资料只存在内存；必须先补拉，
   // 否则顶栏会短暂或长期显示为“已登录但没有头像、昵称”。
   await loadUserInfo()
@@ -216,22 +287,27 @@ onMounted(async () => {
 onUnmounted(() => {
   cancelSuggestions()
   window.removeEventListener('storage', handleStorageChange)
+  window.removeEventListener('focus', initializeUserState)
+  window.removeEventListener('pageshow', initializeUserState)
   window.removeEventListener(USER_VIP_SYNC_EVENT, initializeUserState)
   window.removeEventListener(NOTIFICATION_SYNC_EVENT, handleNotificationSync)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   document.removeEventListener('click', handleClickOutside)
+  document.removeEventListener('focusin', handleClickOutside)
   if (notificationSubscription) notificationSubscription.close()
 })
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header" :class="{ workspace, compact }">
     <div class="site-header__inner">
       <!-- Logo -->
-      <a class="site-header__logo" href="/" @click.prevent="goHome">
+      <a class="site-header__logo" :aria-label="$t('common.appName')" href="/" @click.prevent="goHome">
         <img src="/logo.svg" alt="" width="34" height="37" />
         <span>{{ $t('common.appName') }}</span>
       </a>
+
+      <slot name="navigation" />
 
       <!-- 搜索 -->
       <div ref="searchRoot" class="site-header__search">
@@ -240,6 +316,16 @@ onUnmounted(() => {
           icon="search"
           :placeholder="$t('nav.searchPlaceholder')"
           clearable
+          role="combobox"
+          enterkeyhint="search"
+          autocomplete="off"
+          aria-autocomplete="list"
+          :aria-label="$t('nav.searchPlaceholder')"
+          :aria-expanded="suggestionState !== 'idle'"
+          :aria-controls="suggestionState !== 'idle' ? 'search-options' : undefined"
+          :aria-activedescendant="activeIndex >= 0 ? 'suggestion-' + activeIndex : undefined"
+          @keydown.down="moveSuggestion($event, 1)"
+          @keydown.up="moveSuggestion($event, -1)"
           @update:model-value="onSearchInput"
           @compositionstart="beginRefresh"
           @compositionend="onCompositionEnd"
@@ -259,33 +345,44 @@ onUnmounted(() => {
               <NButton size="sm" @click="onSearchInput(searchQuery)">{{ $t('search.retry') }}</NButton>
             </template>
           </div>
-          <button
-            v-for="result in suggestions"
-            :disabled="suggestionState !== 'done' || result.playable === false"
-            :key="result.id"
-            type="button"
-            class="search-panel__item"
-            @click="selectResult(result)"
-          >
-            <img
-              :src="getCoverUrl(result)"
-              :alt="result.title"
-              class="search-panel__cover"
-              loading="lazy"
-              @error="handleImageError"
-            />
-            <span class="search-panel__info">
-              <span class="search-panel__title">
-                <SearchText class="search-panel__title-text" :text="result.title" :query="displayedQuery" :initials="result.matchKind === 'initials'" />
-                <small v-if="result.versionCount > 1">×{{ result.versionCount }}</small>
-                <NowPlayingTag v-if="isCurrentMusic(result.id)" />
-                <NIcon v-if="result.lrc" name="file-text" :size="13" class="search-panel__lyric" />
+          <NButton v-if="searchQuery.trim()" class="search-all" variant="secondary" @click="showAllResults">
+            <NIcon name="search" :size="16" />
+            <span>{{ $t('search.title') }} · {{ searchQuery.trim() }}</span>
+          </NButton>
+          <div id="search-options" role="listbox" :aria-label="$t('search.tabTracks')">
+            <button
+              v-for="(result, index) in suggestions"
+              :id="'suggestion-' + index"
+              role="option"
+              tabindex="-1"
+              :aria-selected="activeIndex === index"
+              :disabled="suggestionState !== 'done' || result.playable === false"
+              :key="result.id"
+              type="button"
+              class="search-panel__item"
+              @click="selectResult(result)"
+            >
+              <img
+                :src="getCoverUrl(result)"
+                :alt="result.title"
+                class="search-panel__cover"
+                loading="lazy"
+                @error="handleImageError"
+              />
+              <span class="search-panel__info">
+                <span class="search-panel__title">
+                  <SearchText class="search-panel__title-text" :text="result.title" :query="displayedQuery" :initials="result.matchKind === 'initials'" />
+                  <small v-if="result.versionCount > 1">×{{ result.versionCount }}</small>
+                  <NowPlayingTag v-if="isCurrentMusic(result.id)" />
+                  <NIcon v-if="result.lrc" name="file-text" :size="13" class="search-panel__lyric" />
+                </span>
+                <small v-if="result.playable === false">{{ $t('player.notPlayable') }}</small>
+                <small v-if="result.matchKind" class="match-kind">{{ $t('search.reason.' + result.matchKind) }}</small>
+                <span class="search-panel__artist">{{ $t('nav.searchArtist', { artist: result.artist }) }}</span>
+                <span class="search-panel__album">{{ $t('nav.searchAlbum', { album: result.album || $t('common.unknownAlbum') }) }}</span>
               </span>
-              <small v-if="result.matchKind" class="match-kind">{{ $t('search.reason.' + result.matchKind) }}</small>
-              <span class="search-panel__artist">{{ $t('nav.searchArtist', { artist: result.artist }) }}</span>
-              <span class="search-panel__album">{{ $t('nav.searchAlbum', { album: result.album || $t('common.unknownAlbum') }) }}</span>
-            </span>
-          </button>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -330,7 +427,6 @@ onUnmounted(() => {
 
           <NButton size="sm" variant="ghost" icon="list-music" to="/playlists" :title="$t('nav.myPlaylists')" />
           <NButton size="sm" variant="ghost" icon="heart" to="/favorites" :title="$t('nav.myFavorites')" />
-          <NButton size="sm" variant="danger" icon="logout" @click="showLocalLogout = true">{{ $t('nav.logout') }}</NButton>
         </template>
 
         <span v-else-if="isLoggedIn" class="site-header__user-skeleton" aria-hidden="true">
@@ -345,16 +441,18 @@ onUnmounted(() => {
           <NSkeleton width="76" height="34" radius="8" />
         </span>
 
-        <NButton v-else variant="primary" icon="login" @click="goToLogin">{{ $t('nav.login') }}</NButton>
+        <!-- 资料接口暂不可用时仍须允许用户主动退出。 -->
+        <NButton v-if="isLoggedIn" ref="logoutTrigger" aria-haspopup="dialog" size="sm" variant="danger" icon="logout" :aria-label="$t('nav.logout')" @click="requestLogout">{{ $t('nav.logout') }}</NButton>
+        <NButton v-else variant="primary" icon="login" :aria-label="$t('nav.login')" @click="goToLogin">{{ $t('nav.login') }}</NButton>
       </div>
     </div>
     <NModal v-model="showLocalLogout" :title="logoutLabel('退出账号', 'Sign out')" size="sm">
       <p>{{ logoutLabel('保留本机库后，同一浏览器配置的其他操作者也可能看到它；公共设备请选择安全退出。仅保留已完成的同步副本。', 'Anyone using this browser profile may see a retained copy. Use secure sign-out on shared devices. Only completed snapshots are retained.') }}</p>
       <p v-if="localLibraryState.busy || localLibraryState.error">{{ logoutLabel('本机同步可能尚未完成，保留内容可能不是最新。', 'Local sync may be incomplete; the retained copy may be stale.') }}</p>
       <template #footer>
-        <NButton variant="ghost" @click="showLocalLogout = false">{{ $t('common.cancel') }}</NButton>
-        <NButton variant="secondary" @click="logout(true)">{{ logoutLabel('退出并保留', 'Sign out and retain') }}</NButton>
-        <NButton variant="danger" @click="logout(false)">{{ logoutLabel('安全退出并清除', 'Secure sign-out and clear') }}</NButton>
+        <NButton ref="logoutCancel" variant="ghost" @click="showLocalLogout = false">{{ $t('common.cancel') }}</NButton>
+        <NButton variant="secondary" @click="confirmLogout(true)">{{ logoutLabel('退出并保留', 'Sign out and retain') }}</NButton>
+        <NButton variant="danger" @click="confirmLogout(false)">{{ logoutLabel('安全退出并清除', 'Secure sign-out and clear') }}</NButton>
       </template>
     </NModal>
   </header>
@@ -368,9 +466,7 @@ onUnmounted(() => {
   /* 刘海屏：内容不下沉到状态栏下面 */
   padding-top: var(--n-safe-top);
   border-bottom: 1px solid var(--n-line-subtle);
-  background: rgba(14, 17, 24, 0.78);
-  backdrop-filter: var(--n-blur);
-  -webkit-backdrop-filter: var(--n-blur);
+  background: var(--n-bg-elevated);
 }
 
 .site-header__inner {
@@ -389,7 +485,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: clamp(1.02rem, 1.7vw, 1.25rem);
+  font-size: 1.1875rem;
   font-weight: var(--n-weight-bold);
   color: var(--n-text);
   white-space: nowrap;
@@ -445,7 +541,7 @@ onUnmounted(() => {
 .site-header__search {
   position: relative;
   min-width: 0;
-  max-width: 620px;
+  max-width: 560px;
   width: 100%;
   justify-self: center;
 }
@@ -467,14 +563,16 @@ onUnmounted(() => {
   font-size: var(--n-text-xs);
 }
 .match-kind { color: var(--n-accent-strong); font-size: var(--n-text-xs); }
+.search-all { width: 100%; margin-bottom: var(--n-space-1); }
+.search-all :deep(.n-btn__label) { min-width: 0; overflow: hidden; }
+.search-all span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .search-panel__item:disabled { cursor: not-allowed; }
 .search-panel[aria-busy="false"] .search-panel__item:disabled { opacity: 0.6; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .search-panel__item { animation: suggestion-in 130ms ease-out; }
-}
-@keyframes suggestion-in {
-  from { opacity: 0.65; }
+.search-panel__item[aria-selected="true"] {
+  background: var(--n-accent-soft);
+  outline: var(--n-focus-ring);
+  outline-offset: -2px;
 }
 
 .search-panel {
@@ -488,9 +586,8 @@ onUnmounted(() => {
   padding: var(--n-space-1);
   border: 1px solid var(--n-line);
   border-radius: var(--n-radius);
-  background: var(--n-surface-strong);
-  backdrop-filter: var(--n-blur);
-  -webkit-backdrop-filter: var(--n-blur);
+  background: var(--n-bg-elevated);
+  overscroll-behavior: contain;
   box-shadow: var(--n-shadow-lg);
 }
 
@@ -567,10 +664,6 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--n-space-2);
   justify-content: flex-end;
-}
-
-.site-header__auth :deep(.n-btn--primary) {
-  box-shadow: 0 8px 20px rgba(240, 181, 110, 0.14);
 }
 
 .site-header__user {
@@ -695,14 +788,68 @@ onUnmounted(() => {
     padding: 2px;
   }
 
-  .site-header__user-skeleton {
-    min-width: 0;
-    height: 32px;
-    padding: 2px;
-  }
-
-  .site-header__user-skeleton-name {
+  /* 独立回跳页没有工作区的紧凑布局，优先给退出操作保留可点击空间。 */
+  .site-header:not(.workspace) .site-header__user-skeleton,
+  .site-header:not(.workspace) .site-header__logo span,
+  .site-header:not(.workspace) .site-header__auth :deep(.n-btn--ghost) {
     display: none;
   }
+  .site-header:not(.workspace) .site-header__auth :deep(.n-btn--danger) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* 只调整工作区顶栏；独立流程沿用原布局。 */
+.workspace .site-header__inner {
+  width: min(100rem, 100% - 2 * var(--n-content-gutter) - var(--n-safe-left) - var(--n-safe-right));
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: none;
+  gap: var(--n-space-4);
+  padding: 0;
+  min-height: calc(var(--n-header-height) - 1px);
+}
+.workspace .site-header__logo,
+.workspace .site-header__auth,
+.workspace .site-header__search { grid-area: auto; }
+.workspace .site-header__logo { min-width: 44px; min-height: 44px; }
+.workspace .site-header__auth :deep(.n-btn),
+.workspace .site-header__auth :deep(.locale-switcher__trigger),
+.workspace .site-header__auth > a {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+}
+.workspace .site-header__auth :deep(.n-btn--ghost) { display: none; }
+@media (max-width: 1200px) {
+  .workspace .site-header__logo span,
+  .workspace .site-header__nickname,
+  .workspace .site-header__auth .site-header__download,
+  .workspace .site-header__vip { display: none; }
+  .workspace .site-header__inner { gap: .25rem; }
+  .workspace .site-header__user-skeleton { max-width: 44px; overflow: hidden; }
+}
+.workspace.compact .site-header__inner {
+  grid-template-columns: 44px 44px minmax(0, 1fr) auto;
+  gap: 0;
+}
+.workspace .site-header__search :deep(input) { font-size: 1rem; }
+.workspace.compact .site-header__auth { gap: 0; }
+.workspace.compact .site-header__auth .site-header__notice,
+.workspace.compact .site-header__auth .site-header__user,
+.workspace.compact .site-header__auth .site-header__user-skeleton,
+.workspace.compact .site-header__auth :deep(.n-btn__label) { display: none; }
+.workspace.compact .site-header__auth :deep(.n-btn) { width: 44px; padding-inline: 0; }
+.workspace:not(.compact) .site-header__search { min-width: min(360px, 100%); }
+.workspace.compact .site-header__search { max-width: none; }
+.workspace.compact .search-panel__item { gap: var(--n-space-1); padding-inline: var(--n-space-1); }
+@media (max-width: 440px) {
+  .workspace.compact .search-panel__cover { display: none; }
+  .workspace.compact .search-panel__title { flex-wrap: wrap; }
+  .workspace.compact .search-feedback { overflow-wrap: anywhere; padding-inline: var(--n-space-1); }
+}
+
+@media (max-width: 900px) {
+  .workspace .site-header__search :deep(input) { min-height: 44px; }
 }
 </style>

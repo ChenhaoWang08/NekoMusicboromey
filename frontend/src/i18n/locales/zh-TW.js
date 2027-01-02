@@ -4,6 +4,46 @@
  * 鍵名沿用後端命名空間；缺哪條會回落到 zh-CN，因此可以只補有把握的部分。
  */
 export default {
+  tide: {
+    "title": "聽歌氛圍",
+    "original": "原色",
+    "rain": "夜雨",
+    "storm": "驟雨",
+    "lake": "靜湖",
+    "sun": "晴潮",
+    "dusk": "餘暉",
+    "motion": "允許動態效果",
+    "drops": "全螢幕水珠",
+    "spontaneous": "偶爾自動滴落",
+    "glass": "玻璃質感",
+    "hint": "夜雨和驟雨會在播放頁上疊加無聲水珠，音樂暫停時水珠也會停下。"
+  },
+  m07: {
+    "loadAudio": "載入試聽",
+    "submitFailed": "送出失敗，請確認送出狀態",
+    "reset": "請前往 NekoAuth 重設密碼。",
+    "returning": "正在返回 {client}",
+    "manual": "若未自動開啟用戶端，請按下方按鈕。",
+    "open": "開啟 NekoMusic",
+    "reopen": "重新開啟 NekoMusic",
+    "expired": "登入交接已失效",
+    "again": "請返回用戶端重新登入。"
+  },
+  libraryUi: {
+    cloud: '雲端',
+    device: '本機副本',
+    checking: '正在確認身分',
+    blocked: '暫時無法確認身分，個人資料已隱藏',
+    grid: '網格',
+    list: '清單',
+    filter: '篩選已載入的歌單',
+    sort: '依名稱排序',
+    noMatch: '無符合的歌單',
+    expand: '展開說明',
+    failed: '收藏載入失敗',
+    scope: '只顯示已載入的歌單',
+    importHere: '匯入此歌單',
+  },
   common: {
     loadingApp: '正在載入應用程式…',
     needLogin: '請先登入',
@@ -25,6 +65,21 @@ export default {
     play: '播放',
   },
 
+  workspace: {
+    navigation: '音樂導覽',
+    discover: '探索',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌單',
+    favorites: '收藏',
+    local: '本機音樂庫',
+    import: '匯入 LXMC',
+    lyrics: '歌詞工具',
+    upload: '上傳音樂',
+    back: '上一頁',
+    forward: '下一頁',
+  },
+
   nav: {
     searchPlaceholder: '搜尋歌名、歌手、歌詞或歌曲 ID',
     searchArtist: '藝人：{artist}',
@@ -38,6 +93,7 @@ export default {
     avatarAlt: '使用者頭像',
     myPlaylists: '我的歌單',
     myFavorites: '我的收藏',
+    logoutUnconfirmed: '本機登入已清除，伺服器未確認登出。請連線後到 NekoAuth 確認登出，尤其是在共用裝置上。',
     logout: '登出',
     login: '登入',
     language: '語言',
@@ -121,6 +177,14 @@ export default {
   },
 
   home: {
+    discover: '探索音樂',
+    quietTitle: '靜下來，聽見自己。',
+    picked: '為此刻精選',
+    featured: '精選歌單',
+    popular: '熱門曲目',
+    newSongs: '最新音樂',
+    prevGroup: '上一組',
+    nextGroup: '下一組',
     title: '首頁',
     greetingNight: '夜深了',
     greetingMorning: '早安',
@@ -281,6 +345,13 @@ export default {
     desc: '抱歉，您存取的頁面不存在或已被移除。',
   },
   player: {
+    volume: '音量',
+    spectrum: '音樂頻譜',
+    lyricsTab: '歌詞',
+    detailError: '詳情載入失敗',
+    mediaError: '音訊載入失敗',
+    decodeError: '音訊解碼失敗',
+
     dialogAria: '正在播放',
     lyricsAria: '歌詞',
     collapse: '收起播放頁',
@@ -336,6 +407,9 @@ export default {
     unfavoriteFailed: '取消收藏失敗',
     playlistAlreadyEmpty: '播放清單已經是空的',
     playlistCleared: '播放清單已清空',
+    previewDenied: '測試站拒絕了這首歌的試聽請求（403），請聯絡管理員確認授權。',
+    playDenied: '目前的請求沒有播放權限',
+    playLimited: '播放請求過於頻繁，請稍後再試',
     playUrlFailed: '取得播放網址失敗，請重試',
     notPlayable: '該音樂暫時無法播放',
     modeListLoop: '清單循環',

@@ -1,3 +1,4 @@
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import API_CONFIG from '@/config/apiConfig.js'
 import { t } from '@/i18n'
 
@@ -6,12 +7,17 @@ import { t } from '@/i18n'
  * @returns {Promise<Array<{id:number,months:number,days:number,priceYuan:number,sortOrder:number,updatedAt:string}>>}
  */
 export async function fetchVipPricing() {
-  const res = await fetch(`${API_CONFIG.BASE_URL}/api/vip/pricing`)
-  const data = await res.json()
-  if (!data.success) {
-    throw new Error(data.message || t('api.pricingLoadFailed'))
+  const deadline = requestDeadline(10000)
+  try {
+    const res = await fetch(`${API_CONFIG.BASE_URL}/api/vip/pricing`, { signal: deadline.signal })
+    const data = await res.json()
+    if (!res.ok || !data.success || !Array.isArray(data.data)) {
+      throw new Error(data.message || t('api.pricingLoadFailed'))
+    }
+    return Array.isArray(data.data) ? data.data : []
+  } finally {
+    deadline.dispose()
   }
-  return Array.isArray(data.data) ? data.data : []
 }
 
 /**
@@ -30,19 +36,25 @@ export async function createVipPayOrder(pricingId, payType) {
   if (!token) {
     throw new Error(t('common.needLogin'))
   }
-  const res = await fetch(`${API_CONFIG.BASE_URL}/api/vip/pay/create`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: token
-    },
-    body: JSON.stringify({ pricingId, payType })
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok || !data.success) {
-    throw new Error(data.message || t('api.orderFailed', { status: res.status }))
+  const deadline = requestDeadline(30000)
+  try {
+    const res = await fetch(`${API_CONFIG.BASE_URL}/api/vip/pay/create`, {
+      signal: deadline.signal,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: token
+      },
+      body: JSON.stringify({ pricingId, payType })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || t('api.orderFailed', { status: res.status }))
+    }
+    return data.data && typeof data.data === 'object' ? data.data : {}
+  } finally {
+    deadline.dispose()
   }
-  return data.data && typeof data.data === 'object' ? data.data : {}
 }
 
 export async function replaceVipPricing(items, token) {

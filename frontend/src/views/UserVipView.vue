@@ -42,7 +42,10 @@
             </div>
           </div>
 
-          <p v-else-if="pricingError" class="vip__err">{{ pricingError }}</p>
+          <div v-else-if="pricingError" class="vip__err" role="alert">
+            <p>{{ pricingError }}</p>
+            <NButton icon="refresh" @click="initVipPage">{{ $t('common.retry') }}</NButton>
+          </div>
 
           <template v-else-if="pricingRows.length">
             <p v-if="payError" class="vip__err">{{ payError }}</p>
@@ -51,6 +54,7 @@
               <button
                 v-for="row in pricingRows"
                 :key="row.id"
+                :aria-pressed="selectedPlanId === row.id"
                 type="button"
                 class="plan"
                 :class="{ 'plan--active': selectedPlanId === row.id }"
@@ -355,27 +359,27 @@ async function showCheckoutQr(d, payLabel) {
 async function startPay(row, payType) {
   if (payBusyId.value != null) return
   payError.value = ''
+  const owner = authToken.value
   payBusyId.value = row.id
   try {
     const d = await createVipPayOrder(row.id, payType)
+    if (!owner || owner !== authToken.value) return
     const label = payType === 'wxpay' ? t('vip.wechat') : t('vip.alipay')
     await showCheckoutQr(d, label)
   } catch (e) {
-    payError.value = e?.message || t('vip.orderFailed')
+    payError.value = t('vip.orderFailed')
   } finally {
     payBusyId.value = null
   }
 }
 
 async function initVipPage() {
-  window.addEventListener(USER_VIP_SYNC_EVENT, bump)
-  await syncUserVipFromPlaylistsApi()
-  bump()
-
+  pricingLoading.value = true
+  pricingError.value = ''
   try {
     pricingRows.value = await fetchVipPricing()
-  } catch (e) {
-    pricingError.value = e?.message || t('vip.pricingLoadFailed')
+  } catch {
+    pricingError.value = t('vip.pricingLoadFailed')
   } finally {
     pricingLoading.value = false
   }
@@ -386,6 +390,8 @@ onMounted(() => {
     openAuthDialog('login')
     return
   }
+  window.addEventListener(USER_VIP_SYNC_EVENT, bump)
+  syncUserVipFromPlaylistsApi()
   initVipPage()
 })
 

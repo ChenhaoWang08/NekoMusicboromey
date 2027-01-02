@@ -8,6 +8,7 @@
 import NSkeleton from '@/ui/NSkeleton.vue'
 
 defineProps({
+  compact: Boolean,
   /** 占位行数 */
   rows: { type: Number, default: 8 },
   /** 是否显示左侧序号 */
@@ -33,7 +34,7 @@ const SUB_WIDTHS = ['26%', '18%', '31%', '22%', '15%', '28%']
 <template>
   <div
     class="track-skeleton"
-    :class="{ 'track-skeleton--dense': dense }"
+    :class="{ 'track-skeleton--dense': dense, 'track-skeleton--compact': compact }"
     role="status"
     aria-busy="true"
     :aria-label="$t('common.loading')"
@@ -112,5 +113,25 @@ const SUB_WIDTHS = ['26%', '18%', '31%', '22%', '15%', '28%']
   .track-skeleton__actions {
     display: none;
   }
+}
+
+.track-skeleton--compact { gap: 0; container-type: inline-size; }
+.track-skeleton--compact .track-skeleton__row {
+  box-sizing: border-box;
+  height: 56px;
+  padding: 0;
+  gap: var(--n-space-3);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--n-line);
+  border-radius: 0;
+}
+.track-skeleton--compact .track-skeleton__index { width: 3ch; }
+@container (max-width: 760px) {
+  .track-skeleton--compact .track-skeleton__actions { display: none; }
+}
+@media (max-width: 900px) {
+  .track-skeleton--compact .track-skeleton__row { height: 64px; gap: var(--n-space-2); }
+  .track-skeleton--compact .track-skeleton__actions { display: none; }
 }
 </style>

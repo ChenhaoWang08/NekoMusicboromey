@@ -5,6 +5,46 @@
  * strings in the source language first and translate later.
  */
 export default {
+  tide: {
+    "title": "Atmosphere",
+    "original": "Original",
+    "rain": "Rain",
+    "storm": "Storm",
+    "lake": "Lake",
+    "sun": "Sunlight",
+    "dusk": "Dusk",
+    "motion": "Motion",
+    "drops": "Full-screen droplets",
+    "spontaneous": "Occasional drops",
+    "glass": "Glass",
+    "hint": "Rain and Storm add silent droplets across the player. They pause with the music."
+  },
+  m07: {
+    "loadAudio": "Load preview",
+    "submitFailed": "Could not confirm submission. Check its status.",
+    "reset": "Reset your password with NekoAuth.",
+    "returning": "Returning to {client}",
+    "manual": "If the app did not open, use the button below.",
+    "open": "Open NekoMusic",
+    "reopen": "Reopen NekoMusic",
+    "expired": "Sign-in link expired",
+    "again": "Return to the app and sign in again."
+  },
+  libraryUi: {
+    cloud: 'Cloud',
+    device: 'Device copy',
+    checking: 'Checking your identity',
+    blocked: 'Unable to verify your identity. Personal data is hidden.',
+    grid: 'Grid',
+    list: 'List',
+    filter: 'Filter loaded playlists',
+    sort: 'Sort by name',
+    noMatch: 'No matching playlists',
+    expand: 'Show description',
+    failed: 'Could not load favorites',
+    scope: 'Only loaded playlists are shown',
+    importHere: 'Import into this playlist',
+  },
   common: {
     loadingApp: 'Loading the app…',
     needLogin: 'Please sign in first',
@@ -26,6 +66,21 @@ export default {
     play: 'Play',
   },
 
+  workspace: {
+    navigation: 'Music navigation',
+    discover: 'Discover',
+    ranking: 'Charts',
+    latest: 'Latest',
+    playlists: 'Playlists',
+    favorites: 'Favorites',
+    local: 'Local library',
+    import: 'Import LXMC',
+    lyrics: 'Lyrics tool',
+    upload: 'Upload music',
+    back: 'Back',
+    forward: 'Forward',
+  },
+
   nav: {
     searchPlaceholder: 'Search by title, artist, lyrics or song ID',
     searchArtist: 'Artist: {artist}',
@@ -39,6 +94,7 @@ export default {
     avatarAlt: 'User avatar',
     myPlaylists: 'My playlists',
     myFavorites: 'My favorites',
+    logoutUnconfirmed: 'Local session cleared. Server sign-out is unconfirmed. Check sign-out in NekoAuth when online, especially on a shared device.',
     logout: 'Sign out',
     login: 'Sign in',
     language: 'Language',
@@ -123,6 +179,14 @@ export default {
   },
 
   home: {
+    discover: 'Discover music',
+    quietTitle: 'Find your quiet.',
+    picked: 'Picked for this moment',
+    featured: 'Featured playlists',
+    popular: 'Popular tracks',
+    newSongs: 'New music',
+    prevGroup: 'Previous group',
+    nextGroup: 'Next group',
     title: 'Home',
     greetingNight: 'Up late',
     greetingMorning: 'Good morning',
@@ -330,6 +394,13 @@ export default {
     desc: 'Sorry, the page you requested does not exist or has been removed.',
   },
   player: {
+    volume: 'Volume',
+    spectrum: 'Spectrum',
+    lyricsTab: 'Lyrics',
+    detailError: 'Details unavailable',
+    mediaError: 'Audio unavailable',
+    decodeError: 'Audio decoding failed',
+
     dialogAria: 'Now playing',
     lyricsAria: 'Lyrics',
     collapse: 'Collapse player',
@@ -385,6 +456,9 @@ export default {
     unfavoriteFailed: 'Failed to remove favorite',
     playlistAlreadyEmpty: 'The queue is already empty',
     playlistCleared: 'Queue cleared',
+    previewDenied: 'The test server denied this preview (403). Ask the site administrator to check access.',
+    playDenied: 'Playback request denied',
+    playLimited: 'Too many playback requests. Try again later.',
     playUrlFailed: 'Failed to get the play URL, please retry',
     notPlayable: 'This track is temporarily unavailable',
     modeListLoop: 'Repeat all',

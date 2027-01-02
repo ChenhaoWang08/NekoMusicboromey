@@ -3,6 +3,16 @@ const canonical = s => normalize(s).trim().replace(/\s+/gu, ' ')
 
 export const searchDelay = query => Array.from(query.trim()).length <= 2 ? 280 : 160
 
+// 跳过不可播项。首尾循环时不改变播放队列顺序。
+export function nextSuggestion(rows, current, step) {
+  for (let i = 1; i <= rows.length; i++) {
+    const start = current < 0 && step < 0 ? 0 : current
+    const index = (start + i * step + rows.length) % rows.length
+    if (rows[index].playable !== false) return index
+  }
+  return -1
+}
+
 // 仅折叠显示，不能拿分组键替换播放、下载或收藏使用的歌曲编号。
 export function versions(rows) {
   const groups = new Map()

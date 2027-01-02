@@ -21,17 +21,22 @@ export async function resolveMediaUrl(musicId, options = {}) {
   const query = options.quality ? `?quality=${encodeURIComponent(options.quality)}` : ''
   const response = await fetch(
     `${API_CONFIG.BASE_URL}/api/music/file/${musicId}${query}`,
-    { cache: 'no-store' }
+    { cache: 'no-store', signal: options.signal }
   )
   if (!response.ok) {
-    throw new Error(t('api.playUrlFailed', { status: response.status }))
+    throw Object.assign(new Error(t('api.playUrlFailed', { status: response.status })), { status: response.status })
   }
   const json = await response.json()
   const url = json?.data?.url
-  if (!url) {
-    throw new Error(t('api.playUrlMissing'))
-  }
-  return url.startsWith('http') ? url : `${API_CONFIG.BASE_URL}${url}`
+  const missing = () => new Error(t('api.playUrlMissing'))
+  if (json?.success === false || typeof url !== 'string' || /[\s\\]/.test(url)) throw missing()
+  // 保留原始签名串，允许同源绝对路径和完整的 HTTP(S) CDN 地址。
+  if (/^\/(?!\/)/.test(url) && url.length > 1) return `${API_CONFIG.BASE_URL}${url}`
+  if (!/^https?:\/\/[^/]/i.test(url)) throw missing()
+  let parsed
+  try { parsed = new URL(url) } catch { throw missing() }
+  if (parsed.username || parsed.password) throw missing()
+  return url
 }
 
 export default resolveMediaUrl

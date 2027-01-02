@@ -6,7 +6,7 @@
       <header class="lyrics-tool__hero">
         <div class="lyrics-tool__hero-copy">
           <span class="lyrics-tool__eyebrow">NEKO LYRICS STUDIO</span>
-          <h1>逐字歌词制作工具</h1>
+          <h1>{{ $t('nav.lyrics') }}</h1>
           <p>
             选择本地音乐，粘贴或输入歌词，听着音乐逐字打轴。完成后直接下载
             <code>.neko</code>，可上传到音乐投稿的歌词入口。
@@ -258,6 +258,7 @@ const toolFaqs = [
 ]
 
 let lineSequence = 0
+let lyricsReadRevision = 0
 
 const rawLineCount = computed(() => lyricsText.value
   .replace(/\r\n?/g, '\n')
@@ -347,6 +348,8 @@ async function handleLyricsFileImport(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
+  const revision = ++lyricsReadRevision
+  const previous = lyricsText.value
   if (!/\.(lrc|neko)$/i.test(file.name || '')) {
     toast.error('请选择 .lrc 或 .neko 歌词文件')
     return
@@ -360,10 +363,13 @@ async function handleLyricsFileImport(event) {
     return
   }
   try {
-    lyricsText.value = await file.text()
+    const text = await file.text()
+    // 选新文件、手动编辑或清空工作区后，旧读取不能覆盖当前草稿。
+    if (revision !== lyricsReadRevision || previous !== lyricsText.value) return
+    lyricsText.value = text
     applyLyrics()
   } catch {
-    toast.error('读取歌词文件失败')
+    if (revision === lyricsReadRevision) toast.error('读取歌词文件失败')
   }
 }
 
@@ -550,6 +556,7 @@ function resetWorkspace() {
   if ((lines.value.length || lyricsText.value) && !window.confirm('确定清空当前歌词和时间轴吗？')) {
     return
   }
+  lyricsReadRevision++
   lines.value = []
   lyricsText.value = ''
   timingRevision.value += 1
@@ -560,6 +567,7 @@ function resetWorkspace() {
 }
 
 onBeforeUnmount(() => {
+  lyricsReadRevision++
   if (audioUrl.value) URL.revokeObjectURL(audioUrl.value)
 })
 </script>

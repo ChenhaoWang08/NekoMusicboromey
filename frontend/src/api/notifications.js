@@ -1,3 +1,4 @@
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import API_CONFIG from '@/config/apiConfig.js'
 import { t } from '@/i18n'
 
@@ -45,10 +46,17 @@ export async function fetchNotifications({ since, before, limit } = {}) {
   if (before) params.set('before', String(before))
   if (limit) params.set('limit', String(limit))
   const query = params.toString()
-  const data = await request(`${API_CONFIG.BASE_URL}${ENDPOINT}${query ? `?${query}` : ''}`, {
-    headers: authHeaders(),
-  })
-  return data ?? { items: [], unread: 0, hasMore: false, latestId: 0 }
+  const deadline = requestDeadline(10000)
+  try {
+    const data = await request(`${API_CONFIG.BASE_URL}${ENDPOINT}${query ? `?${query}` : ''}`, {
+      signal: deadline.signal,
+      headers: authHeaders(),
+    })
+    if (!Array.isArray(data?.items)) throw new Error(t('notifications.loadFailed'))
+    return data
+  } finally {
+    deadline.dispose()
+  }
 }
 
 /** 标记已读；不传 ids 表示全部已读。 */

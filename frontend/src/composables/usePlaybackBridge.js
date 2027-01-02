@@ -31,6 +31,7 @@ const state = reactive({
   isPlaying: false,
   /** 当前播放秒数 */
   currentTime: 0,
+  canSeek: false,
   /** 总时长（秒） */
   duration: 0,
   /** 播放模式：list_repeat | single_repeat | shuffle */
@@ -101,6 +102,7 @@ function onPlayerState(event) {
     syncPlaylist()
   }
 
+  if (typeof detail.canSeek === 'boolean') state.canSeek = detail.canSeek
   if (typeof detail.isPlaying === 'boolean') state.isPlaying = detail.isPlaying
   if (detail.currentTime != null) state.currentTime = Number(detail.currentTime) || 0
   if (detail.duration != null) state.duration = Number(detail.duration) || 0
@@ -131,6 +133,7 @@ function onStorage(event) {
     event.key === 'globalPlaylist'
   ) {
     syncFromStorage()
+    window.dispatchEvent(new Event('playerSnapshotRequest'))
   }
 }
 
@@ -283,6 +286,7 @@ export function usePlaybackBridge() {
     consumers += 1
     wire()
     syncFromStorage()
+    window.dispatchEvent(new Event('playerSnapshotRequest'))
   })
 
   onUnmounted(() => {

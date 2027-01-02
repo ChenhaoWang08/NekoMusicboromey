@@ -1,3 +1,5 @@
+import { readAuthSessionHint, signedOutHere, acceptNewSession } from './utils/sessionGuard.js'
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
@@ -6,6 +8,10 @@ import { installAdminUnauthorizedHandler } from './utils/adminUnauthorized.js'
 import './assets/main.css'
 import './design/tokens.css'
 import './design/reset.css'
+import './design/quiet-tide.css'
+import './design/service-pages.css'
+import './design/tide-effects.css'
+import './components/tide/tide.js'
 import VueToastification from 'vue-toastification'
 import 'vue-toastification/dist/index.css'
 import { installBenignPlayAbortGuard } from './utils/benignPlayAbort'
@@ -17,8 +23,6 @@ import API_CONFIG from './config/apiConfig.js'
 
 const SHARED_SESSION_TOKEN_PREFIX = 'nekosso_'
 const AUTH_SESSION_HINT_STORAGE_KEY = 'nekoAuthSessionHint'
-const AUTH_SHARED_REDIRECT_STORAGE_KEY = 'nekoAuthSharedRedirectAt'
-const AUTH_SHARED_REDIRECT_COOLDOWN_MS = 5 * 60_000
 let sharedSessionRefreshInFlight = false
 
 /**
@@ -134,63 +138,19 @@ function isSharedSessionToken(token) {
   return typeof token === 'string' && token.startsWith(SHARED_SESSION_TOKEN_PREFIX)
 }
 
-function readAuthSessionHint() {
-  if (typeof document === 'undefined') return ''
-  const prefix = 'nekoauth_session_hint='
-  const cookie = document.cookie
-    .split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(prefix))
-  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : ''
-}
-
-/**
- * Auth 已有浏览器会话、但尚未写入共享会话 Cookie 时，经 Auth 登录页完成一次
- * 普通回跳。Auth 会在 bootstrap 刷新时补发共享 Cookie；这不是 OIDC 授权。
- */
-async function redirectToAuthForSharedSession() {
-  if (!readAuthSessionHint()) return false
-  try {
-    const lastAttempt = Number(sessionStorage.getItem(AUTH_SHARED_REDIRECT_STORAGE_KEY) || 0)
-    if (Date.now() - lastAttempt < AUTH_SHARED_REDIRECT_COOLDOWN_MS) return false
-    sessionStorage.setItem(AUTH_SHARED_REDIRECT_STORAGE_KEY, String(Date.now()))
-  } catch {
-    return false
-  }
-
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  const returnTo = current.startsWith('/sso/') ? '/' : current
-  try {
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/sso/login-entry`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      cache: 'no-store',
-      body: JSON.stringify({ client: 'web', returnTo: returnTo || '/' }),
-    })
-    const body = await response.json().catch(() => ({}))
-    const url = body?.data?.url
-    if (response.ok && body?.success && typeof url === 'string' && /^https?:\/\//i.test(url)) {
-      window.location.assign(url)
-      return true
-    }
-  } catch {
-    /* Auth 暂时不可用时保留当前未登录状态，稍后再试 */
-  }
-  sessionStorage.removeItem(AUTH_SHARED_REDIRECT_STORAGE_KEY)
-  return false
-}
-
 /** 当前用户的 OAuth access token 是否仍被 Auth 接受。 */
 async function validateSharedSession() {
   const token = getToken()
   if (!token) return false
+  const hint = readAuthSessionHint()
+  const deadline = requestDeadline(8000)
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/info`, {
       credentials: 'include',
+      signal: deadline.signal,
       cache: 'no-store',
     })
-    if (getToken() !== token) return false
+    if (getToken() !== token || readAuthSessionHint() !== hint) return false
     if (response.status === 401 || response.status === 403) {
       clearLocalSession()
       // 本地共享令牌可能因 Redis 重启或会话轮换失效，但 Auth 浏览器会话
@@ -198,7 +158,7 @@ async function validateSharedSession() {
       return syncSharedSsoLogin()
     }
     const body = await response.json().catch(() => ({}))
-    if (getToken() !== token) return false
+    if (getToken() !== token || readAuthSessionHint() !== hint) return false
     if (response.ok && body?.success && body?.data?.user) {
       // 只校验状态码会让“Token 已恢复、资料仍为空”的页面进入半登录态，
       // 账号页会把它误判为未登录并反复跳 Auth。这里必须同时恢复内存资料。
@@ -207,6 +167,8 @@ async function validateSharedSession() {
     return response.ok
   } catch {
     return true
+  } finally {
+    deadline.dispose()
   }
 }
 
@@ -229,7 +191,7 @@ async function refreshSharedSessionIfVisible() {
         return
       }
       await validateSharedSession()
-    } else if (!token) {
+   } else if (!token) {
       await syncSharedSsoLogin()
     } else {
       // 旧页面可能还持有 OIDC access token；看到父域登录提示后主动换成
@@ -248,23 +210,29 @@ async function refreshSharedSessionIfVisible() {
 
 /** 读取父域共享会话，直接恢复 Web 登录态；不进入 OIDC 授权流程。 */
 async function syncSharedSsoLogin() {
-  const previousToken = getToken()
   const hint = readAuthSessionHint()
+  const storedHint = localStorage.getItem(AUTH_SESSION_HINT_STORAGE_KEY)
+  // 已观察到共享身份变更，兑换新身份失败也不能继续使用旧账号。
+  if (isSharedSessionToken(getToken()) && storedHint && hint && storedHint !== hint) clearLocalSession()
+  const previousToken = getToken()
+  if (signedOutHere(hint)) return false
+  const deadline = requestDeadline(8000)
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/sso/shared-session`, {
       method: 'POST',
       credentials: 'include',
+      signal: deadline.signal,
       cache: 'no-store',
     })
     const body = await response.json().catch(() => ({}))
-    if (getToken() !== previousToken || readAuthSessionHint() !== hint) return false
+    if (getToken() !== previousToken || readAuthSessionHint() !== hint || signedOutHere(hint)) return false
     const token = body?.data?.token
     const user = body?.data?.user
     if (response.ok && body?.success && typeof token === 'string' && token && user) {
+      acceptNewSession(hint)
       localStorage.setItem('userToken', token)
       if (hint) localStorage.setItem(AUTH_SESSION_HINT_STORAGE_KEY, hint)
       else localStorage.removeItem(AUTH_SESSION_HINT_STORAGE_KEY)
-      sessionStorage.removeItem(AUTH_SHARED_REDIRECT_STORAGE_KEY)
       setUser(user)
       window.dispatchEvent(new StorageEvent('storage', {
         key: 'userToken',
@@ -278,11 +246,11 @@ async function syncSharedSsoLogin() {
         && isSharedSessionToken(previousToken)) {
       clearLocalSession()
     }
-    if (response.status === 401 || response.status === 403) {
-      await redirectToAuthForSharedSession()
-    }
+    // 静默兑换失败时留在当前页面。只有用户主动登录才跳转。
   } catch {
     /* Auth 暂时不可用时保留当前本地登录态 */
+  } finally {
+    deadline.dispose()
   }
   return false
 }
@@ -310,7 +278,10 @@ async function bootstrap() {
       ])
     }
   } else if (!token) {
-    await syncSharedSsoLogin()
+    await Promise.race([
+      syncSharedSsoLogin(),
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ])
   } else {
     const hint = readAuthSessionHint()
     if (hint && localStorage.getItem(AUTH_SESSION_HINT_STORAGE_KEY) !== hint) {

@@ -14,7 +14,7 @@
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
     <meta name="googlebot" content="index, follow, max-image-preview:large">
     <meta name="bingbot" content="index, follow">
-    <meta name="theme-color" content="#04090b">
+    <meta name="theme-color" content="#101318">
     <meta name="color-scheme" content="dark">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 
@@ -158,7 +158,7 @@
         html, body {
             margin: 0;
             min-height: 100%;
-            background: #07060d;
+            background: #101318;
         }
 
         #app {
@@ -175,12 +175,9 @@
             place-items: center;
             padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
             margin: 0;
-            font-family: 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', system-ui, sans-serif;
-            color: rgba(255, 255, 255, 0.92);
-            background:
-                radial-gradient(1200px 700px at 10% -10%, rgba(139, 92, 246, 0.35), transparent 55%),
-                radial-gradient(900px 600px at 95% 10%, rgba(34, 211, 238, 0.18), transparent 50%),
-                linear-gradient(180deg, #07060d, #0f1020 40%, #0a0a12 100%);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            color: #f5f3ef;
+            background: #101318;
         }
         .app-splash__card {
             display: flex;
@@ -190,17 +187,16 @@
             padding: 32px 36px;
             max-width: min(360px, 100%);
             text-align: center;
-            border-radius: 24px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            background: rgba(12, 11, 22, 0.88);
-            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+            border-radius: 16px;
+            border: 1px solid #313a46;
+            background: #181d25;
         }
         .app-splash__spinner {
             width: 44px;
             height: 44px;
             border-radius: 50%;
             border: 3px solid rgba(255, 255, 255, 0.12);
-            border-top-color: #22d3ee;
+            border-top-color: #f0b56e;
             animation: app-splash-spin 0.85s linear infinite;
         }
         @keyframes app-splash-spin {
@@ -216,12 +212,12 @@
             margin: 0;
             font-size: 0.88rem;
             line-height: 1.45;
-            color: rgba(255, 255, 255, 0.58);
+            color: #b5bdc9;
         }
-        @media (prefers-reduced-motion: reduce) {
+        @media (prefers-reduced-motion: reduce), (forced-colors: active) {
             .app-splash__spinner {
                 animation: none;
-                border-color: rgba(34, 211, 238, 0.45);
+                border-color: #f0b56e;
             }
         }
     </style>

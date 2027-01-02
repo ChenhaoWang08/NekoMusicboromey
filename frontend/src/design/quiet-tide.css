@@ -1,0 +1,88 @@
+/* 用户端共享原语。根选择器覆盖挂载在 body 的菜单，同时保留管理端默认样式。 */
+:root[data-quiet-tide] { background: var(--n-bg); }
+:root[data-quiet-tide] body {
+  font-family: var(--n-font-sans);
+  color: var(--n-text);
+  background: var(--n-bg);
+  font-feature-settings: normal;
+  text-rendering: auto;
+}
+:root[data-quiet-tide] body::before { content: none; }
+:root[data-quiet-tide] .n-ambient { display: none; }
+
+:root[data-quiet-tide] :is(.n-btn, .n-input, .n-select__trigger, .n-card) {
+  transition: transform var(--n-duration-instant) var(--n-ease), opacity var(--n-duration-fast) var(--n-ease);
+}
+:root[data-quiet-tide] .n-btn--md { height: var(--n-tap-min); }
+:root[data-quiet-tide] .n-btn--round.n-btn--md { width: var(--n-tap-min); }
+:root[data-quiet-tide] .n-btn--primary {
+  background: var(--n-accent);
+  color: var(--n-text-inverse);
+  border-color: transparent;
+  font-weight: 650;
+  box-shadow: none;
+}
+:root[data-quiet-tide] .n-btn--primary:where(:not(.n-btn--round, .n-btn--icon-only, .n-btn--sm)) {
+  padding-inline: 18px;
+}
+:root[data-quiet-tide] :is(.n-btn--secondary, .n-btn--outline, .n-input, .n-select__trigger, :where(.n-switch:not(.n-switch--on)) .n-switch__track) {
+  border-color: var(--n-line-strong);
+}
+:root[data-quiet-tide] .n-input--md:not(.n-input--textarea) {
+  height: var(--n-tap-min);
+  padding-inline: var(--n-space-3);
+}
+:root[data-quiet-tide] .n-input { background: var(--n-bg); }
+:root[data-quiet-tide] .n-input.n-input--invalid { border-color: var(--n-danger); }
+:root[data-quiet-tide] :is(.n-input:focus-within, .n-select__trigger:focus-visible, .n-btn:focus-visible) {
+  outline: var(--n-focus-ring);
+  outline-offset: var(--n-focus-offset);
+  box-shadow: none;
+}
+:root[data-quiet-tide] :is(.n-btn:disabled, .n-btn--disabled, .n-input--disabled, .n-select__trigger:disabled, .n-switch--disabled) {
+  opacity: 1;
+  cursor: not-allowed;
+  color: var(--n-text-faint);
+  background: var(--n-bg-soft);
+  border-color: var(--n-line);
+  box-shadow: none;
+}
+
+:root[data-quiet-tide] :is(.n-card--solid, .n-card--glass, .n-modal__panel, .n-select__menu) {
+  background: var(--n-bg-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-quiet-tide] :is(.n-card--solid, .n-card--glass) {
+  border: 0;
+  border-radius: var(--n-radius-lg);
+  box-shadow: none;
+}
+:root[data-quiet-tide] .n-card__heading { font: var(--n-type-title); }
+:root[data-quiet-tide] .n-select__option-description { font: var(--n-type-caption); }
+:root[data-quiet-tide] .n-modal__title { font: var(--n-type-section); }
+
+@media (hover: hover) {
+  :root[data-quiet-tide] .n-btn--primary:not(:disabled):not(.n-btn--disabled):hover {
+    background: var(--n-accent-strong);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :root[data-quiet-tide] .n-btn--ghost:not(:disabled):not(.n-btn--disabled):hover,
+  :root[data-quiet-tide] .n-card--hoverable:hover {
+    background: var(--n-surface-hover);
+    transform: none;
+    box-shadow: none;
+  }
+  :root[data-quiet-tide] :is(.n-btn--outline, .n-btn--secondary):not(:disabled):not(.n-btn--disabled):hover,
+  :root[data-quiet-tide] :is(.n-input:not(.n-input--invalid, .n-input--disabled), .n-select__trigger:enabled):hover {
+    border-color: var(--n-control-hover);
+  }
+}
+
+@media (forced-colors: active) {
+  :root[data-quiet-tide] :is(.n-btn, .n-input, .n-select__trigger, .n-modal__panel) {
+    border: 1px solid ButtonText;
+  }
+  :root[data-quiet-tide] :focus-visible { outline: 2px solid Highlight !important; }
+}

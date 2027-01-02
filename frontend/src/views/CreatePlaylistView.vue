@@ -4,11 +4,12 @@
  * ------------------------------------------------------------
  * 契约：POST /api/user/playlist/create，Authorization 传裸 userToken。
  */
-import { ref, computed } from 'vue'
+import { ref, computed, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { NButton, NCard, NInput } from '@/ui'
-import { PageShell, AmbientBackdrop } from '@/layouts'
+import { PageShell } from '@/layouts'
+import { verifiedUser } from '@/utils/userStore.js'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/i18n'
 
@@ -18,13 +19,15 @@ const router = useRouter()
 const playlistName = ref('')
 const playlistDescription = ref('')
 const submitting = ref(false)
+let mounted = true
+onBeforeUnmount(() => { mounted = false })
 
 async function handleCreatePlaylist() {
-  if (submitting.value) return
+  if (submitting.value || !verifiedUser()) return
   submitting.value = true
 
+  const token = localStorage.getItem('userToken')
   try {
-    const token = localStorage.getItem('userToken')
     const requestData = { name: playlistName.value.trim() }
     if (playlistDescription.value.trim()) {
       requestData.description = playlistDescription.value.trim()
@@ -40,13 +43,15 @@ async function handleCreatePlaylist() {
     })
     const data = await response.json()
 
-    if (data.success) {
+    if (!mounted || localStorage.getItem('userToken') !== token || !verifiedUser()) return
+    if (response.ok && data.success === true) {
       toast.success(t('createPlaylist.created'))
       router.push('/playlists')
     } else {
       toast.error(data.message || t('createPlaylist.createFailed'))
     }
   } catch (error) {
+    if (!mounted || localStorage.getItem('userToken') !== token || !verifiedUser()) return
     console.error('歌单创建失败:', error)
     toast.error(t('createPlaylist.createFailed'))
   } finally {
@@ -60,19 +65,17 @@ function goBack() {
 </script>
 
 <template>
-  <AmbientBackdrop />
-
   <PageShell width="narrow" flush-top>
     <header class="head">
       <NButton
         class="head__back"
         variant="ghost"
-        size="sm"
         icon="arrow-left"
         @click="goBack"
       >
         {{ $t('createPlaylist.back') }}
       </NButton>
+      <span>{{ $t('libraryUi.cloud') }}</span>
       <h1 class="head__title">{{ $t('playlists.create') }}</h1>
       <p class="head__lede">{{ $t('createPlaylist.lede') }}</p>
     </header>

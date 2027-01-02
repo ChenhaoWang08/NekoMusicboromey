@@ -63,7 +63,7 @@ function tick() {
 
 function start() {
   // 轻量模式没有 WebGL 背景可喂，不必空转读频谱
-  if (rafId || reducedMotion || lite.value) return
+  if (rafId || reducedMotion || lite.value || !props.active || !props.playing || !ready.value || document.hidden) return
   rafId = requestAnimationFrame(tick)
 }
 
@@ -90,21 +90,12 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibility)
 })
 
-// 暂停时不再喂低频，让背景回到平稳流动
-watch(
-  () => props.playing,
-  (p) => {
-    if (!p) {
-      lowFreqVolume.value = undefined
-      lastEmitted = -1
-    }
-  }
-)
-
-// 降级切换（如窗口从窄拉宽）：按需起停频谱联动
-watch(lite, (v) => {
-  if (v) stop()
-  else start()
+// 静态背景、暂停和频谱模式不占用采样帧。
+watch([lite, ready, () => props.active, () => props.playing], () => {
+  stop()
+  lowFreqVolume.value = undefined
+  lastEmitted = -1
+  start()
 })
 </script>
 

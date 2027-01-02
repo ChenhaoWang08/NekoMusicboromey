@@ -1,10 +1,11 @@
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import API_CONFIG from '@/config/apiConfig.js'
 
 /**
  * 会话登出：先让服务端吊销当前令牌，再清本地状态。
  *
  * 只清 localStorage 不算登出——令牌在服务端仍有效到 TTL 到期，被复制走的令牌会继续可用。
- * 本模块只负责发起吊销请求：网络失败或令牌已失效都不应阻塞本地登出（下次联网时会补上）。
+ * 本模块只负责发起吊销请求：网络失败或令牌已失效都不应阻塞本地登出，全局撤销失败应明确提示用户。
  */
 
 async function postLogout(path, token) {
@@ -37,16 +38,20 @@ export function logoutUserSession() {
 export async function logoutUserGlobally(tokenOverride = null) {
   if (typeof window === 'undefined') return false
   const token = tokenOverride || localStorage.getItem('userToken')
+  const deadline = requestDeadline(10000)
   try {
     const res = await fetch(`${API_CONFIG.BASE_URL}/api/user/logout`, {
-      method: 'POST',
+      method: 'POST', signal: deadline.signal, cache: 'no-store',
       // 本地令牌可能已过期，但 Auth 父域共享会话仍存在；此时仍需让后端按
       // Cookie 撤销 Auth 会话，避免下次打开页面又被无感登录回来。
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
-    return res.ok
+    const body = await res.json().catch(() => null)
+    return res.ok && body?.success === true
   } catch {
     return false
+  } finally {
+    deadline.dispose()
   }
 }

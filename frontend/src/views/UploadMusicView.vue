@@ -202,7 +202,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { useToast } from '@/composables/useToast'
@@ -213,6 +213,14 @@ import { t } from '@/i18n'
 
 const toast = useToast()
 const router = useRouter()
+let disposed = false
+let returnTimer
+onBeforeUnmount(() => {
+  disposed = true
+  clearTimeout(returnTimer)
+  clearTimeout(uploadNoticeTimer)
+  if (coverPreview.value?.startsWith('blob:')) URL.revokeObjectURL(coverPreview.value)
+})
 
 const AUDIO_FILE_ACCEPT = '.mp3,.flac,.wav,.m4a,.m4b,.mp4,.aac,.ogg,.oga,.opus,.ape,.wma,.aiff,.aif,.ac3,.eac3,.ec3,.thd,.truehd,.mlp,.mka,.mkv,.webm,.dts,.wv,.caf'
 const AUDIO_FILE_PATTERN = /\.(mp3|flac|wav|m4a|m4b|mp4|aac|ogg|oga|opus|ape|wma|aiff|aif|ac3|eac3|ec3|thd|truehd|mlp|mka|mkv|webm|dts|wv|caf)$/i
@@ -901,16 +909,6 @@ const showUploadNotice = (type, message) => {
   }
 }
 
-const showUploadResultToast = (result, fallbackMessage) => {
-  const message = result?.message || fallbackMessage || t('upload.uploadFailed')
-  if (result?.success === true) {
-    showUploadNotice('success', message)
-    return true
-  }
-  showUploadNotice('error', message)
-  return false
-}
-
 /**
  * 带真实上传进度的 POST。
  * fetch 不支持上传进度，只有 XHR 的 `upload.onprogress` 能拿到已发送字节数；
@@ -920,6 +918,7 @@ function uploadWithProgress(url, form, token, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
+    xhr.timeout = 15 * 60_000
     if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`)
     }
@@ -939,6 +938,7 @@ function uploadWithProgress(url, form, token, onProgress) {
 }
 
 const handleSubmit = async () => {
+  if (uploading.value) return
   
   if (!musicFile.value) {
     showUploadNotice('error', t('upload.needMusicFile'))
@@ -980,23 +980,25 @@ const handleSubmit = async () => {
       uploadProgress.value = percent
     })
 
+    if (disposed || token !== localStorage.getItem('userToken')) return
     let result = {}
     try {
       result = responseText ? JSON.parse(responseText) : {}
-    } catch (parseError) {
-      console.error('上传接口返回内容不是JSON:', responseText)
+    } catch {
+      // 网关可能返回 HTML，不能把原文暴露在提示框里。
     }
-
-    const fallbackMessage = result.error || responseText || t('upload.uploadFailedHttp', { status })
-
-    if (showUploadResultToast(result, fallbackMessage)) {
-      setTimeout(() => {
-        router.push('/')
-      }, 1500)
+    const success = status >= 200 && status < 300 && result?.success === true
+    if (!success) {
+      showUploadNotice('error', t('upload.uploadFailedHttp', { status }))
+      return
     }
+    showUploadNotice('success', t('upload.uploadSuccess'))
+    returnTimer = setTimeout(() => {
+      if (!disposed && token === localStorage.getItem('userToken')) router.push('/')
+    }, 1500)
 
   } catch (error) {
-    console.error('上传错误:', error)
+    if (disposed) return
     showUploadNotice('error', t('upload.uploadFailedRetry'))
   } finally {
     uploading.value = false

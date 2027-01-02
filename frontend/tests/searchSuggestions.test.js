@@ -124,3 +124,23 @@ test('清空和关闭后，迟到的请求不能重新打开下拉框', async t 
     assert.equal(displayedQuery.value, '')
   }
 })
+
+test('连续百次输入合并为末次查询，上一轮迟到响应不能覆盖', async t => {
+  const { onSearchInput, pending, suggestions, displayedQuery, tick } = setupRefresh(t)
+  onSearchInput('旧歌')
+  tick()
+  for (let i = 1; i <= 100; i++) {
+    onSearchInput('歌' + i)
+    t.mock.timers.tick(30)
+  }
+  assert.equal(pending.length, 1)
+  assert.ok(pending[0].signal.aborted)
+  tick()
+  assert.equal(pending.length, 2)
+  pending[1].reply([{ id: 100, title: '歌100' }])
+  await flush()
+  pending[0].reply([])
+  await flush()
+  assert.equal(displayedQuery.value, '歌100')
+  assert.deepEqual(suggestions.value.map(row => row.id), [100])
+})

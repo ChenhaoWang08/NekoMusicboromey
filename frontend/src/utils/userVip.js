@@ -1,3 +1,5 @@
+import { readAuthSessionHint } from '@/utils/sessionGuard.js'
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import API_CONFIG from '@/config/apiConfig.js'
 import { patchUser } from '@/utils/userStore.js'
 
@@ -21,17 +23,23 @@ export function applyVipFromPlaylistsResponse(data) {
 export async function syncUserVipFromPlaylistsApi() {
   const token = localStorage.getItem('userToken')
   if (!token) return
+  const hint = readAuthSessionHint()
+  const deadline = requestDeadline(10000)
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/playlists`, {
       method: 'GET',
+      signal: deadline.signal,
       headers: { Authorization: token }
     })
     const data = await response.json()
-    if (data.success && typeof data.isVip === 'boolean') {
+    if (token !== localStorage.getItem('userToken') || readAuthSessionHint() !== hint) return
+    if (response.ok && data.success && typeof data.isVip === 'boolean') {
       applyVipFromPlaylistsResponse(data)
     }
   } catch {
     /* ignore */
+  } finally {
+    deadline.dispose()
   }
 }
 

@@ -5,7 +5,9 @@
  * <p>后端先跳转到本页，再由浏览器打开客户端的自定义协议。这样 CDN 始终只处理
  * HTTPS Location，不依赖其是否允许直接重定向到 `nekomusic://`。</p>
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { replaceUrlSafely } from '@/utils/routerHistory.js'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard } from '@/ui'
 import { AmbientBackdrop, PageShell } from '@/layouts'
@@ -20,20 +22,54 @@ const deepLink = computed(() => {
   return `nekomusic://sso/complete?handoff=${encodeURIComponent(handoff.value)}`
 })
 
-function openClient() {
-  if (!deepLink.value) return
-  attempted.value = true
-  window.location.assign(deepLink.value)
+const router = useRouter()
+let timer
+function cancelLaunch() {
+  window.clearTimeout(timer)
+  timer = undefined
 }
 
+function openClient() {
+  cancelLaunch()
+  if (!deepLink.value) return
+  attempted.value = true
+  try {
+    window.location.assign(deepLink.value)
+  } catch {
+    // 外部协议被浏览器拦截时留在本站，保留两个手动入口。
+  }
+}
+
+function onVisibilityChange() {
+  if (document.hidden) cancelLaunch()
+}
+
+onBeforeUnmount(() => {
+  cancelLaunch()
+  window.removeEventListener('blur', cancelLaunch)
+  window.removeEventListener('pagehide', cancelLaunch)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  document.removeEventListener('pointerdown', cancelLaunch, true)
+  document.removeEventListener('keydown', cancelLaunch, true)
+})
 onMounted(() => {
   const params = new URLSearchParams(window.location.search)
   handoff.value = params.get('handoff') || ''
   client.value = params.get('client') || ''
-  window.history.replaceState(null, '', '/sso/native-complete')
-  if (handoff.value) {
-    window.setTimeout(openClient, 80)
+  // 立即清除地址栏的交接参数，同时更新路由器内部记录，保留前后导航。
+  const path = '/sso/native-complete'
+  if (window.location.search || window.location.hash) {
+    replaceUrlSafely(path)
+    void router.replace(path)
   }
+  if (!handoff.value || document.hidden) return
+  // 用户已接管页面时不能再弹出外部协议请求，恢复焦点也不自动重试。
+  window.addEventListener('blur', cancelLaunch)
+  window.addEventListener('pagehide', cancelLaunch)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  document.addEventListener('pointerdown', cancelLaunch, true)
+  document.addEventListener('keydown', cancelLaunch, true)
+  timer = window.setTimeout(openClient, 80)
 })
 </script>
 
@@ -43,13 +79,13 @@ onMounted(() => {
   <PageShell width="narrow" centered>
     <NCard pad="lg" class="native-sso">
       <template v-if="handoff">
-        <h1 class="native-sso__title">正在返回 {{ clientName }} 客户端</h1>
+        <h1 class="native-sso__title">{{ $t('m07.returning', { client: clientName }) }}</h1>
         <p class="native-sso__desc">
-          如果没有自动打开 NekoMusic，请点击下方按钮继续完成登录。
+          {{ $t('m07.manual') }}
         </p>
         <div class="native-sso__actions">
           <NButton variant="primary" icon="external-link" @click="openClient">
-            {{ attempted ? '再次打开 NekoMusic' : '打开 NekoMusic' }}
+            {{ $t(attempted ? 'm07.reopen' : 'm07.open') }}
           </NButton>
         </div>
       </template>
@@ -58,9 +94,12 @@ onMounted(() => {
         <span class="native-sso__icon">
           <NIcon name="alert" :size="30" />
         </span>
-        <h1 class="native-sso__title">登录交接已失效</h1>
-        <p class="native-sso__desc" role="alert">请返回客户端重新发起登录。</p>
+        <h1 class="native-sso__title">{{ $t('m07.expired') }}</h1>
+        <p class="native-sso__desc" role="alert">{{ $t('m07.again') }}</p>
       </template>
+      <div class="native-sso__actions">
+        <NButton variant="secondary" to="/" @click="cancelLaunch">{{ $t('download.backToWeb') }}</NButton>
+      </div>
     </NCard>
   </PageShell>
 </template>

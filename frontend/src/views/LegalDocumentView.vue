@@ -44,7 +44,7 @@ const translationFallback = computed(
   () => Boolean(selected.value.locale && selected.value.locale !== locale.value),
 )
 
-const parsed = computed(() => splitMarkdownSections(translation.value?.content || ''))
+const parsed = computed(() => splitMarkdownSections(typeof translation.value?.content === 'string' ? translation.value.content : ''))
 const sections = computed(() => parsed.value.sections)
 const toc = computed(() =>
   sections.value.filter((item) => item.title).map((item) => ({ id: item.id, label: item.title })),
@@ -116,9 +116,8 @@ async function loadDocument() {
     bundle.value = await fetchLegalDocuments()
     await nextTick()
     activeId.value = toc.value[0]?.id || ''
-    window.scrollTo(0, 0)
   } catch (e) {
-    error.value = e.message || t('legal.loadFailed')
+    error.value = [401, 403, 404, 429].includes(e.status) ? 'HTTP ' + e.status : t('common.networkError')
     bundle.value = null
   } finally {
     loading.value = false
@@ -140,7 +139,7 @@ onUnmounted(() => {
   <AmbientBackdrop />
 
   <PageShell width="xwide">
-    <div class="doc">
+    <div class="doc" :data-scroll-pending="loading || undefined">
       <aside v-if="toc.length" class="doc__toc" :aria-label="$t('legal.tocAria')">
         <p class="doc__toc-title">{{ $t('legal.tocTitle') }}</p>
         <nav class="doc__toc-nav">
@@ -163,23 +162,23 @@ onUnmounted(() => {
           <p class="state-text">{{ $t('legal.loading') }}</p>
         </NCard>
 
-        <NCard v-else-if="error" pad="lg" class="block">
+        <NCard v-else-if="error" role="alert" pad="lg" class="block">
           <p class="state-title">
             <NIcon name="triangle-alert" :size="18" />
             {{ $t('legal.loadFailed') }}
           </p>
           <p class="state-detail">{{ error }}</p>
-          <NButton variant="primary" icon="rotate-ccw" @click="loadDocument">
+          <NButton variant="primary" icon="refresh" @click="loadDocument">
             {{ $t('legal.retry') }}
           </NButton>
         </NCard>
 
-        <NCard v-else-if="!currentDocument || !translation" pad="lg" class="block">
+        <NCard v-else-if="!currentDocument || typeof translation?.content !== 'string' || !translation.content.trim()" role="alert" pad="lg" class="block">
           <p class="state-title">
             <NIcon name="triangle-alert" :size="18" />
             {{ $t('legal.loadFailed') }}
           </p>
-          <NButton variant="primary" icon="rotate-ccw" @click="loadDocument">
+          <NButton variant="primary" icon="refresh" @click="loadDocument">
             {{ $t('legal.retry') }}
           </NButton>
         </NCard>

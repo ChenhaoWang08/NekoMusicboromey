@@ -3,7 +3,7 @@
     <!-- 全屏播放页：自底部滑入 / 滑出（关闭前先播完退出动效再换路由） -->
     <Transition name="np" appear @after-enter="onAfterEnter" @after-leave="onAfterLeave">
       <div
-        v-show="!closing"
+        v-show="!closing" ref="dialog" tabindex="-1"
         class="np"
         :class="{ 'np--dragging': dragging, 'np--lite-bg': lite }"
         :style="dragY ? { transform: `translateY(${dragY}px)` } : undefined"
@@ -14,15 +14,25 @@
         @touchmove.passive="onTouchMove"
         @touchend="onTouchEnd"
         @touchcancel="onTouchEnd"
-      >        <!-- 专辑流动背景（AMLL BackgroundRender，随低频起伏） -->
+      >
+        <!-- 专辑流动背景（AMLL BackgroundRender，随低频起伏） -->
         <AlbumBackground
           v-if="currentMusic"
-          :album="getCoverUrl(currentMusic)"
+          :album="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
           :playing="isPlaying"
           :has-lyric="parsedLyrics.length > 0"
-          :active="backgroundReady"
+          :active="dynamicAllowed && !spectrum && scene === 'original'"
         />
         <div class="np__scrim" aria-hidden="true" />
+        <TideWeather v-if="scene !== 'original' && currentMusic && !spectrum"
+          :key="currentMusic.id + ':' + scene" :scene="scene" :still="lite || !motion || rainy"
+          :active="dynamicAllowed && !queueOpen && !lyricsBusy && !dragging" />
+
+        <!-- 透明雨片独立于 WebGL，切歌及切换雨势时保持同一时间轴。 -->
+        <RainFilm
+          v-if="currentMusic && rainy && motion && tide.drops && !spectrum"
+          :storm="scene === 'storm'"
+          :active="filmAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
         <!-- 顶栏：收起 + 曲名 + 次级操作 -->
         <header class="np__top">
@@ -51,13 +61,13 @@
             <button
               type="button"
               class="np-icon np-icon--favorite"
-              :class="{ 'is-on': currentMusic && isFavorite(currentMusic.id) }"
-              :disabled="!currentMusic"
-              :aria-label="currentMusic && isFavorite(currentMusic.id) ? $t('track.unfavorite') : $t('track.favorite')"
-              :title="currentMusic && isFavorite(currentMusic.id) ? $t('track.unfavorite') : $t('track.favorite')"
+              :class="{ 'is-on': isFavorite }"
+              :disabled="!currentMusic || favoriteBusy"
+              :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+              :title="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
               @click="toggleFavorite"
             >
-              <NIcon :name="currentMusic && isFavorite(currentMusic.id) ? 'heart' : 'heart-off'" :size="18" />
+              <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="18" />
               <span v-if="favoriteCount !== null" class="np-icon__count">
                 {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
               </span>
@@ -85,7 +95,7 @@
             <button
               type="button"
               class="np-icon"
-              :disabled="!currentMusic || videoRenderBusy"
+              :disabled="!currentMusic || videoRenderBusy || videoRenderSubmitted || checkingVideo || downloadingVideo"
               :aria-label="$t('player.renderVideo')"
               :title="videoRenderBusy ? $t('player.rendering') : $t('player.renderVideo')"
               @click="openVideoRenderDialog"
@@ -112,7 +122,7 @@
           <!-- 左：封面 + 信息 + 操作 -->
           <section class="np__aside">
             <div
-              v-if="!currentMusic"
+              v-if="!currentMusic && !detailFailed"
               class="np__skeleton"
               role="status"
               aria-busy="true"
@@ -138,12 +148,13 @@
               </div>
             </div>
 
-            <template v-else>
+            <template v-else-if="currentMusic">
               <div class="np__cover">
                 <img
-                  :src="getCoverUrl(currentMusic)"
+                  :key="getCoverUrl(currentMusic)"
+                  :src="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
                   :alt="currentMusic.title"
-                  @error="handleImageError"
+                  @error="coverFailed = true"
                 />
                 <div class="np__cover-sheen" aria-hidden="true" />
               </div>
@@ -158,7 +169,7 @@
                 </p>
               </div>
 
-              <SpectrumCanvas
+              <SpectrumCanvas v-if="dynamicAllowed && spectrum"
                 class="np__spectrum"
                 :bars="44"
                 :height="56"
@@ -168,7 +179,10 @@
               <div v-if="videoRenderSubmitted" class="np__notice">
                 <NIcon name="circle-check" :size="16" />
                 <div>
-                  <p>{{ $t('player.renderSubmitted') }}</p>
+                  <p role="status">{{ $t(videoProcessing ? 'player.rendering' : 'player.renderSubmitted') }}</p>
+                  <NButton size="sm" :loading="checkingVideo" @click="checkVideoJobFromQuery(videoRenderJobId)">
+                    {{ $t('common.refresh') }}
+                  </NButton>
                   <p
                     v-if="videoRenderRemainingToday != null && !userIsVip"
                     class="np__notice-meta"
@@ -182,7 +196,8 @@
                 <NIcon name="circle-check" :size="16" />
                 <div class="np__notice-body">
                   <p>{{ $t('player.videoReady') }}</p>
-                  <NButton size="sm" variant="primary" icon="download" @click="downloadRenderedVideo">
+                  <NButton size="sm" @click="openResult">{{ $t('common.play') }}</NButton>
+                  <NButton size="sm" variant="primary" icon="download" :loading="downloadingVideo" @click="downloadRenderedVideo">
                     {{ $t('player.downloadMp4') }}
                   </NButton>
                 </div>
@@ -191,9 +206,27 @@
           </section>
 
           <!-- 右：歌词墙 -->
-          <section class="np__lyrics" :aria-label="$t('player.lyricsAria')">
+          <section class="np__lyrics" @pointerdown="lyricsBusy = true" @pointerup="lyricsBusy = false"
+                   @pointerleave="lyricsBusy = false" @pointercancel="lyricsBusy = false"
+                   :aria-label="$t(queueOpen ? 'player.playlist' : 'player.lyricsAria')">
+            <nav class="np-tabs">
+              <button type="button" :aria-pressed="!queueOpen" @click="queueOpen = false">{{ $t('player.lyricsTab') }}</button>
+              <button type="button" :aria-pressed="queueOpen" @click="queueOpen = true">
+                {{ $t('player.playlist') }} · {{ playback.playlist.length }}
+              </button>
+              <button v-if="motion && !lite && analyserReady && !analyserFailed" type="button"
+                :aria-label="$t('player.spectrum')" :title="$t('player.spectrum')" :aria-pressed="spectrum"
+                @click="spectrum = !spectrum"><NIcon name="audio-lines" :size="18" /></button>
+              <TideSettings compact @mode="chooseScene" @panel="settingsOpen = $event" />
+            </nav>
+            <PlayerQueue v-if="queueOpen" :tracks="playback.playlist" :current-id="playback.currentMusic?.id"
+              @select="index => sendPlayerCommand('playIndex', { index })" />
+            <div v-else-if="detailFailed" class="np__lyrics-empty" role="alert">
+              <p>{{ $t('player.detailError') }}</p>
+              <NButton @click="loadMusicById(route.params.id)">{{ $t('common.retry') }}</NButton>
+            </div>
             <div
-              v-if="!currentMusic"
+              v-else-if="!currentMusic"
               class="np__lyrics-skeleton"
               role="status"
               aria-busy="true"
@@ -233,8 +266,9 @@
               <input
                 type="range"
                 class="np__seek-input"
-                :value="displayTime"
+                :disabled="!seekAllowed"
                 :max="duration || 0"
+                :value="displayTime"
                 min="0"
                 step="0.1"
                 :aria-label="$t('player.progressAria')"
@@ -270,10 +304,10 @@
             <button
               type="button"
               class="np-play"
-              :disabled="!currentMusic"
+              :disabled="!currentMusic && !aligned"
               :aria-label="isPlaying ? $t('track.pause') : $t('track.play')"
               :aria-pressed="isPlaying"
-              @click="sendPlayerCommand('toggle')"
+              @click="toggleRoutePlayback"
             >
               <NIcon :name="isPlaying ? 'pause' : 'play'" :size="26" />
             </button>
@@ -318,6 +352,10 @@
   </Teleport>
 
   <!-- 分享视频弹窗 -->
+  <NModal v-model="resultOpen" :title="$t('player.videoReady')" size="md" @close="closeResult">
+    <video v-if="resultOpen && videoRenderReady" class="np__result" controls playsinline preload="none"
+      :src="resultSource" @play="pauseForClip" @ended="resumeAfterClip" @error="onResultError" />
+  </NModal>
   <NModal v-model="videoModalOpen" :title="$t('player.renderVideo')" size="md" @close="closeVideoModal">
     <p v-if="currentMusic" class="clip-song">{{ currentMusic.title }} · {{ currentMusic.artist }}</p>
 
@@ -376,15 +414,22 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { tide } from '@/components/tide/tide'
+import TideWeather from '@/components/tide/TideWeather.vue'
+import TideSettings from '@/components/tide/TideSettings.vue'
+import PlayerQueue from '@/components/PlayerQueue.vue'
+import { analyserReady, analyserFailed } from '@/composables/useAudioAnalyser'
+import { cycleFocus, isPlaybackShortcut } from '@/utils/playerControls.js'
+import { defineAsyncComponent, nextTick, ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
+import { previewSite } from '@/composables/usePreviewConnection.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
-import { downloadTicket, downloadStillCurrent, rememberDownload } from '@/localLibrary/runtime.js'
+import { downloadTrack } from '@/utils/trackDownload.js'
 import { createVideoRenderJob, fetchVideoRenderStatus, downloadVideoRenderFile } from '@/api/videoRender.js'
 import { syncUserVipFromPlaylistsApi, USER_VIP_SYNC_EVENT } from '@/utils/userVip.js'
 import { tryOpenMusicDetailInApp } from '@/utils/nativeAppOpen.js'
-import { getUser } from '@/utils/userStore.js'
+import { verifiedUser } from '@/utils/userStore.js'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/i18n'
 import NIcon from '@/icons/NIcon.vue'
@@ -403,6 +448,12 @@ import { musicCoverUrl } from '@/utils/coverImage'
 
 const toast = useToast()
 
+// 只在用户选择雨景且设备支持时加载水珠层。加载失败仍显示原封面。
+const RainFilm = defineAsyncComponent({
+  loader: () => import('@/components/tide/RainFilm.vue'),
+  errorComponent: { render: () => null },
+  timeout: 10000,
+})
 const route = useRoute()
 const router = useRouter()
 
@@ -416,16 +467,73 @@ const { playback, sendPlayerCommand } = usePlaybackBridge()
 const { lite } = useLiteMode()
 
 const currentMusic = ref(null)
-const isPlaying = ref(false)
-const currentTime = ref(0)
-const duration = ref(0)
+// 详情只投影同一播放桥的状态。预览别的歌曲时不沿用上一首的时间和播放图标。
+// 返回同曲时详情仍在加载，先以路由核对播放桥，避免短暂归零。
+const aligned = computed(() => routeIsCurrent() &&
+  (!currentMusic.value || String(currentMusic.value.id) === String(route.params.id)))
+const isPlaying = computed(() => aligned.value && playback.isPlaying)
+const currentTime = computed(() => aligned.value ? playback.currentTime : 0)
+const duration = computed(() => aligned.value ? playback.duration : Number(currentMusic.value?.duration) || 0)
 const lyrics = ref('')
 const parsedLyrics = ref([])
-const favoriteMusicIds = ref(new Set()) // 存储收藏的音乐ID
+import { usePlayerFavorite } from '@/composables/usePlayerFavorite.js'
 const favoriteCount = ref(null)
+const { isFavorite, favoriteBusy, toggleFavorite } = usePlayerFavorite(currentMusic, favoriteCount, toast)
 const isMobile = ref(false)
 const userIsVip = ref(false)
+const queueOpen = ref(false)
+const coverFailed = ref(false)
+const detailFailed = ref(false)
+const dialog = ref(null)
+const returnFocus = document.activeElement
 const commentsOpen = ref(false)
+const spectrum = ref(false)
+const scene = ref('original')
+const rainy = computed(() => scene.value === 'rain' || scene.value === 'storm')
+const motion = ref(true)
+const settingsOpen = ref(false)
+const lyricsBusy = ref(false)
+function chooseScene(name, enabled) {
+  scene.value = name
+  motion.value = enabled
+  if (!enabled || name !== 'original') spectrum.value = false
+}
+const visible = ref(!document.hidden)
+const seekAllowed = computed(() => aligned.value && playback.canSeek)
+// 初次查看曲目时仅播放无声雨片。歌曲开始后，雨片跟随暂停和恢复。
+const trackStarted = ref(false)
+// 试听请求发出时会预填 0.1 秒。签发失败时仍应让雨片继续流动。
+const playbackAdvanced = computed(() => isPlaying.value && currentTime.value > 0.1)
+watch([() => currentMusic.value?.id, playbackAdvanced], ([id, playing], [previousId]) => {
+  if (id !== previousId) trackStarted.value = false
+  if (playing) trackStarted.value = true
+}, { immediate: true })
+const sceneVisible = computed(() => backgroundReady.value && visible.value && motion.value && !settingsOpen.value &&
+  !closing.value && !resultOpen.value && !videoModalOpen.value && !commentsOpen.value)
+const filmAllowed = computed(() => sceneVisible.value && (isPlaying.value || !trackStarted.value))
+const dynamicAllowed = computed(() => sceneVisible.value && isPlaying.value && !lite.value && !coverFailed.value)
+watch(analyserFailed, failed => { if (failed) spectrum.value = false })
+function syncVisibility() { visible.value = !document.hidden }
+function onDialogKey(event) {
+  if (settingsOpen.value || closing.value || resultOpen.value || videoModalOpen.value || event.defaultPrevented || event.isComposing) return
+  if (document.querySelector('.n-modal[aria-modal="true"]')) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    if (commentsOpen.value) commentsOpen.value = false
+    else if (queueOpen.value) queueOpen.value = false
+    else close()
+    return
+  }
+  cycleFocus(event, commentsOpen.value ? dialog.value?.querySelector('.np__comments') : dialog.value)
+  if (!commentsOpen.value && currentMusic.value && isPlaybackShortcut(event)) {
+    event.preventDefault()
+    toggleRoutePlayback()
+  }
+}
+watch(commentsOpen, async open => {
+  await nextTick()
+  dialog.value?.querySelector(open ? '.np__comments button' : '.np__top-actions button')?.focus()
+})
 const commentCount = ref(0)
 
 const videoModalOpen = ref(false)
@@ -456,12 +564,92 @@ let previousBodyOverflow = ''
 
 const NON_VIP_CLIP_SEC = 30
 
-// 用于定时器的引用
-let timeUpdateInterval = null
 let clipPreviewAudio = null
 /** 试听用 blob URL，同页同曲只 fetch 一次，避免多次 Range 请求 */
 const clipPreviewBlobUrlByMusicId = new Map()
 let clipPreviewLoading = false
+let clipController = null
+let videoRevision = 0
+let videoTimer
+let videoOwner = ''
+let resumeClip = null
+const resultOpen = ref(false)
+const resultSource = ref('')
+function openResult() {
+  if (!videoOwner || videoOwner !== getToken()) return resetVideoContext()
+  if (!videoRenderReady.value || !videoRenderJobId.value) return
+  resultSource.value = API_CONFIG.BASE_URL + '/api/video/render/' + encodeURIComponent(videoRenderJobId.value) + '/download'
+  resultOpen.value = true
+}
+function closeResult() {
+  resultOpen.value = false
+  resultSource.value = ''
+  resumeAfterClip()
+}
+function onResultError() {
+  if (!resultOpen.value) return
+  closeResult()
+  toast.error(t('player.downloadVideoFailed'))
+}
+
+const checkingVideo = ref(false)
+const videoProcessing = ref(false)
+const downloadingVideo = ref(false)
+
+// 只暂停当前曲目。切歌或换号后，关闭旧弹窗不能唤醒新播放器。
+function pauseForClip() {
+  if (isPlaying.value && !resumeClip) {
+    resumeClip = { owner: getToken(), id: currentMusic.value.id }
+  }
+  sendPlayerCommand('pause')
+}
+
+function resumeAfterClip() {
+  const previous = resumeClip
+  resumeClip = null
+  if (previous && previous.owner === getToken() && previous.id === currentMusic.value?.id &&
+      aligned.value && !playback.isPlaying) sendPlayerCommand('play')
+}
+
+// 同一详情组件会复用，迟到任务只属于提交时的曲目和登录身份。
+function videoTicket() {
+  const owner = getToken()
+  const id = currentMusic.value?.id
+  videoOwner = owner
+  const revision = ++videoRevision
+  return () => {
+    if (revision !== videoRevision) return false
+    if (owner !== getToken() || id !== currentMusic.value?.id) {
+      resetVideoContext()
+      return false
+    }
+    return true
+  }
+}
+
+function resetVideoContext() {
+  videoRevision++
+  clearTimeout(videoTimer)
+  resumeClip = null
+  videoOwner = ''
+  closeResult()
+  checkingVideo.value = false
+  downloadingVideo.value = false
+  videoProcessing.value = false
+  closeVideoModal()
+  videoRenderBusy.value = false
+  videoRenderSubmitted.value = false
+  videoRenderReady.value = false
+  videoRenderJobId.value = ''
+  videoRenderRemainingToday.value = null
+}
+
+function onVideoIdentityChange(event) {
+  if (!event.key || event.key === 'userToken') {
+    resetVideoContext()
+    loadUserVipFromStorage()
+  }
+}
 
 // 检测是否是移动设备
 const checkMobile = () => isMobileDevice()
@@ -496,6 +684,17 @@ if (route.params.id) {
  * 让播放引擎对齐当前路由曲目，并同步「路由目标」。
  * 引擎已在放该曲目 → 视为已对齐，清掉目标；否则发指令，等状态回流后再清。
  */
+function routeIsCurrent() {
+  return String(playback.currentMusic?.id || '') === String(route.params.id)
+}
+function toggleRoutePlayback() {
+  if (!routeIsCurrent()) {
+    sendPlayerCommand('playMusic', { musicId: String(route.params.id) })
+    return
+  }
+  sendPlayerCommand('toggle')
+}
+
 const playRouteMusic = () => {
   const id = String(route.params.id || '')
   if (!id) {
@@ -507,6 +706,7 @@ const playRouteMusic = () => {
     return
   }
   routeTargetMusicId = id
+  if (previewSite) return
   sendPlayerCommand('playMusic', { musicId: id })
 }
 
@@ -589,7 +789,7 @@ const fetchMusicDetail = async (musicId) => {
     const data = await response.json()
     // 期间已经切到了别的曲目：丢弃这次过期结果
     if (seq !== detailRequestSeq) return
-    if (data.success) {
+    if (response.ok && data.success && String(data.data?.id) === String(musicId)) {
       currentMusic.value = data.data
       applyMusicSeo(data.data)
       const count = Number(data.data?.favoriteCount)
@@ -597,8 +797,8 @@ const fetchMusicDetail = async (musicId) => {
       const lyricsText = typeof data.data?.lyrics === 'string' ? data.data.lyrics : ''
       lyrics.value = lyricsText
       parsedLyrics.value = parseLyricsPayload(data.data)
-      syncPlayStateFromStorage()
     } else {
+      detailFailed.value = true
       console.error('获取音乐详情失败:', data.message)
       applyPageSeo({
         title: '音乐不存在 - Neko歌姬计划',
@@ -609,7 +809,7 @@ const fetchMusicDetail = async (musicId) => {
       })
     }
   } catch (error) {
-    if (seq === detailRequestSeq) console.error('请求音乐详情时出错:', error)
+    if (seq === detailRequestSeq) detailFailed.value = true
   }
 }
 
@@ -622,53 +822,15 @@ const loadMusicById = async (musicId) => {
 
   // 详情页展示 URL 指定的曲目；播放引擎只在用户明确操作后切换。
   currentMusic.value = null
+  detailFailed.value = false
+  coverFailed.value = false
+  seeking.value = false
+  commentCount.value = 0
   favoriteCount.value = null
 
   lyrics.value = ''
   parsedLyrics.value = []
-  videoRenderSubmitted.value = false
-  videoRenderReady.value = false
-  videoRenderJobId.value = ''
   await fetchMusicDetail(id)
-  // 启动定时器以持续更新歌词 / 对齐全局播放状态
-  startTimer()
-}
-
-/** 进入详情或外部切歌后，与 localStorage 对齐本页「是否正在播当前曲」 */
-const syncPlayStateFromStorage = () => {
-  try {
-    const playing = JSON.parse(localStorage.getItem('currentPlayingMusic') || 'null')
-    const state = JSON.parse(localStorage.getItem('globalPlayerState') || 'null')
-    // 统一用字符串比较，避免后端返回 number、列表/localStorage 存 string 时类型不一致
-    // 导致同步被跳过（表现为播放条不随播放推进）。
-    if (playing && currentMusic.value && String(playing.id) === String(currentMusic.value.id) && state) {
-      isPlaying.value = !!state.isPlaying
-      currentTime.value = state.currentTime ?? 0
-      duration.value = state.duration ?? currentMusic.value.duration ?? 0
-    } else {
-      isPlaying.value = false
-      currentTime.value = 0
-      duration.value = currentMusic.value?.duration || 0
-    }
-  } catch {
-    isPlaying.value = false
-  }
-}
-
-// 监听全局播放器状态变化
-const handlePlayerStateChange = (e) => {
-  const state = e.detail
-  const currentPlayingMusic = JSON.parse(localStorage.getItem('currentPlayingMusic') || 'null')
-  if (!currentMusic.value) return
-  // 统一用字符串比较，避免后端返回 number、列表/localStorage 存 string 时类型不一致
-  // 导致同步被跳过（表现为播放条不随播放推进）。
-  if (currentPlayingMusic && String(currentPlayingMusic.id) === String(currentMusic.value.id)) {
-    isPlaying.value = state.isPlaying
-    currentTime.value = state.currentTime
-    duration.value = state.duration
-  } else {
-    isPlaying.value = false
-  }
 }
 
 // 获取用户token
@@ -682,11 +844,16 @@ const isLoggedIn = () => {
 }
 
 const loadUserVipFromStorage = () => {
-  userIsVip.value = !!getUser()?.isVip
+  userIsVip.value = !!verifiedUser()?.isVip
 }
 
 const handleVipSync = () => {
+  if (videoOwner && videoOwner !== getToken()) resetVideoContext()
   loadUserVipFromStorage()
+  if (!userIsVip.value && videoModalOpen.value) {
+    videoWatermarkChoice.value = true
+    onClipRangeChange()
+  }
 }
 
 const trackDurationSec = computed(() => {
@@ -769,14 +936,15 @@ const waitAudioEvent = (audio, eventName, timeoutMs = 15000) => new Promise((res
   audio.addEventListener('error', onErr, { once: true })
 })
 
-const ensurePreviewBlobUrl = async (musicId) => {
+const ensurePreviewBlobUrl = async (musicId, signal) => {
   const cached = clipPreviewBlobUrlByMusicId.get(musicId)
   if (cached) return cached
-  const res = await fetch(await resolveMediaUrl(musicId))
+  const res = await fetch(await resolveMediaUrl(musicId, { signal }), { signal })
   if (!res.ok) {
     throw new Error(`fetch ${res.status}`)
   }
   const blob = await res.blob()
+  if (signal.aborted) throw new DOMException('', 'AbortError')
   const url = URL.createObjectURL(blob)
   clipPreviewBlobUrlByMusicId.set(musicId, url)
   return url
@@ -815,9 +983,11 @@ const seekPreviewAudio = (audio, startSec) => new Promise((resolve, reject) => {
   }
 })
 
-const preparePreviewAudio = async (musicId, startSec) => {
-  const blobUrl = await ensurePreviewBlobUrl(musicId)
+const preparePreviewAudio = async (musicId, startSec, signal) => {
+  const blobUrl = await ensurePreviewBlobUrl(musicId, signal)
+  if (signal.aborted) throw new DOMException('', 'AbortError')
   const audio = new Audio()
+  clipPreviewAudio = audio
   audio.preload = 'auto'
   audio.src = blobUrl
   if (audio.readyState < 1) {
@@ -828,6 +998,8 @@ const preparePreviewAudio = async (musicId, startSec) => {
 }
 
 const stopClipPreview = () => {
+  clipController?.abort()
+  clipController = null
   clipPreviewLoading = false
   clipPreviewPlaying.value = false
   if (clipPreviewAudio) {
@@ -842,7 +1014,7 @@ const stopClipPreview = () => {
 
 const onClipRangeChange = () => {
   clipStartSec.value = clampClipStartSec(clipStartSec.value)
-  if (clipPreviewPlaying.value) {
+  if (clipPreviewPlaying.value || clipPreviewLoading) {
     stopClipPreview()
   }
 }
@@ -856,15 +1028,19 @@ const toggleClipPreview = async () => {
   if (!currentMusic.value || clipPreviewDurationSec.value <= 0) return
 
   stopClipPreview()
+  const owner = getToken()
+  const controller = new AbortController()
+  clipController = controller
   clipPreviewLoading = true
   const start = clipStartSec.value
   const end = clipEndSec.value
   const musicId = currentMusic.value.id
 
   try {
-    window.dispatchEvent(new Event('pauseGlobalPlayer'))
-    const audio = await preparePreviewAudio(musicId, start)
-    clipPreviewAudio = audio
+    pauseForClip()
+    const audio = await preparePreviewAudio(musicId, start, controller.signal)
+    if (controller.signal.aborted) return
+    if (owner !== getToken() || currentMusic.value?.id !== musicId) return stopClipPreview()
 
     audio.ontimeupdate = () => {
       if (audio.currentTime >= end - 0.05) {
@@ -876,6 +1052,7 @@ const toggleClipPreview = async () => {
     clipPreviewPlaying.value = true
     await audio.play()
   } catch (e) {
+    if (controller.signal.aborted) return
     // 用户拖动「成片起始」会 stopClipPreview() → 对试听音频触发新的 load，
     // 从而打断本次 play() 返回的 Promise —— 这是正常交互，不是失败，
     // 不该弹「试听失败」。
@@ -885,7 +1062,7 @@ const toggleClipPreview = async () => {
     }
     stopClipPreview()
   } finally {
-    clipPreviewLoading = false
+    if (clipController === controller) clipPreviewLoading = false
   }
 }
 
@@ -893,46 +1070,72 @@ const closeVideoModal = () => {
   stopClipPreview()
   revokeClipPreviewBlobs()
   videoModalOpen.value = false
+  resumeAfterClip()
 }
 
+watch(() => currentMusic.value?.id, resetVideoContext, { flush: 'sync' })
+
 const openVideoRenderDialog = () => {
-  if (!currentMusic.value || videoRenderBusy.value) return
+  if (!currentMusic.value || videoRenderBusy.value || videoRenderSubmitted.value || checkingVideo.value || downloadingVideo.value) return
   if (!isLoggedIn()) {
     toast.error(t('common.needLogin'))
     return
   }
+  videoOwner = getToken()
   videoWatermarkChoice.value = !userIsVip.value
   clipStartSec.value = clampClipStartSec(getDefaultClipStartSec())
   stopClipPreview()
   videoModalOpen.value = true
 }
 
-const checkVideoJobFromQuery = async (jobId) => {
-  if (!jobId || !isLoggedIn()) return
-  videoRenderJobId.value = jobId
+// 仅串行查询已有任务。收到异常就暂停自动查询，手动刷新也不会再次提交。
+function scheduleVideoStatus(valid, remaining) {
+  clearTimeout(videoTimer)
+  if (remaining <= 0) return
+  videoTimer = setTimeout(() => {
+    if (valid() && videoRenderSubmitted.value && !document.hidden) {
+      checkVideoJobFromQuery(videoRenderJobId.value, remaining - 1)
+    }
+  }, 5000)
+}
+
+const checkVideoJobFromQuery = async (jobId, remaining = 24) => {
+  if (!jobId || !isLoggedIn() || !currentMusic.value || checkingVideo.value || videoRenderBusy.value) return
+  if (videoOwner && videoOwner !== getToken()) return resetVideoContext()
+  clearTimeout(videoTimer)
+  const valid = videoTicket()
+  checkingVideo.value = true
   try {
     const data = await fetchVideoRenderStatus(jobId)
-    if (data.status === 'done') {
-      videoRenderReady.value = true
-      videoRenderSubmitted.value = false
-    } else if (data.status === 'failed') {
-      toast.error(data.error || t('player.videoRenderFailed'))
-    } else {
-      videoRenderSubmitted.value = true
-      toast.info(t('player.videoRendering'))
+    if (!valid()) return
+    if (data.jobId !== jobId || String(data.musicId) !== String(currentMusic.value.id) ||
+        !['pending', 'processing', 'done', 'failed'].includes(data.status)) {
+      throw new Error(t('player.queryRenderFailed'))
     }
+    videoRenderJobId.value = jobId
+    videoRenderReady.value = data.status === 'done'
+    videoProcessing.value = data.status === 'processing'
+    videoRenderSubmitted.value = videoProcessing.value || data.status === 'pending'
+    if (data.status === 'failed') toast.error(data.error || t('player.videoRenderFailed'))
+    if (videoRenderSubmitted.value) scheduleVideoStatus(valid, remaining)
   } catch (e) {
-    toast.error(e.message || t('player.queryRenderFailed'))
+    if (valid()) toast.error(e.message || t('player.queryRenderFailed'))
+  } finally {
+    if (valid()) checkingVideo.value = false
   }
 }
 
 const confirmVideoRender = async () => {
-  if (!currentMusic.value || videoRenderBusy.value) return
+  if (!currentMusic.value || videoRenderBusy.value || videoRenderSubmitted.value || checkingVideo.value || downloadingVideo.value) return
+  if (videoOwner && videoOwner !== getToken()) return resetVideoContext()
   if (!userIsVip.value && !videoWatermarkChoice.value) {
     toast.error(t('player.watermarkRequired'))
     return
   }
 
+  if (!isLoggedIn()) return toast.error(t('common.needLogin'))
+  const valid = videoTicket()
+  stopClipPreview()
   videoRenderBusy.value = true
   videoRenderReady.value = false
 
@@ -944,6 +1147,7 @@ const confirmVideoRender = async () => {
     }
     const watermarked = userIsVip.value ? videoWatermarkChoice.value : true
     const data = await createVideoRenderJob(currentMusic.value.id, startSec, watermarked)
+    if (!valid()) return
     videoRenderJobId.value = data.jobId || ''
     if (typeof data.remainingToday === 'number') {
       videoRenderRemainingToday.value = data.remainingToday
@@ -951,171 +1155,38 @@ const confirmVideoRender = async () => {
     if (!videoRenderJobId.value) {
       throw new Error(t('player.noTaskId'))
     }
+    videoProcessing.value = false
     videoRenderSubmitted.value = true
-    videoModalOpen.value = false
+    scheduleVideoStatus(valid, 24)
+    closeVideoModal()
     toast.success(t('player.taskSubmitted'))
   } catch (e) {
-    toast.error(e.message || t('player.createTaskFailed'))
+    if (valid()) toast.error(e.message || t('player.createTaskFailed'))
   } finally {
-    videoRenderBusy.value = false
+    if (valid()) videoRenderBusy.value = false
   }
 }
 
 const downloadRenderedVideo = async () => {
-  if (!videoRenderJobId.value) return
+  if (!videoRenderReady.value || downloadingVideo.value || !videoRenderJobId.value) return
+  if (!videoOwner || videoOwner !== getToken()) return resetVideoContext()
+  const revision = videoRevision
+  const valid = () => revision === videoRevision && videoOwner === getToken()
+  downloadingVideo.value = true
   try {
     const name = `${currentMusic.value?.title || 'clip'}.mp4`.replace(/[/\\?%*:|"<>]/g, '_')
-    await downloadVideoRenderFile(videoRenderJobId.value, name)
+    await downloadVideoRenderFile(videoRenderJobId.value, name, valid)
+    if (!valid()) return
     toast.success(t('player.downloadStarted'))
   } catch (e) {
-    toast.error(e.message || t('player.downloadVideoFailed'))
-  }
-}
-
-// 检查音乐是否已收藏
-const isFavorite = (musicId) => {
-  return favoriteMusicIds.value.has(musicId);
-}
-
-// 切换收藏状态
-const toggleFavorite = async () => {
-  if (!currentMusic.value) return;
-  
-  if (!isLoggedIn()) {
-    toast.error(t('common.needLogin'));
-    return;
-  }
-  
-  const token = getToken();
-  
-  if (isFavorite(currentMusic.value.id)) {
-    // 取消收藏
-    try {
-      const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites/${currentMusic.value.id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': token
-        }
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        favoriteMusicIds.value.delete(currentMusic.value.id);
-        favoriteCount.value = Math.max(0, (favoriteCount.value ?? 0) - 1);
-        toast.success(t('player.unfavoriteSuccess'));
-      } else {
-        console.error('取消收藏失败:', data.message);
-        toast.error(t('player.unfavoriteFailed') + ': ' + data.message);
-      }
-    } catch (error) {
-      console.error('取消收藏失败:', error);
-      toast.error(t('player.unfavoriteFailed'));
-    }
-  } else {
-    // 添加收藏
-    try {
-      const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites`, {
-        method: 'POST',
-        headers: {
-          'Authorization': token,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ musicId: currentMusic.value.id })
-      });
-      
-      const data = await response.json();
-      if (data.success) {
-        favoriteMusicIds.value.add(currentMusic.value.id);
-        favoriteCount.value = (favoriteCount.value ?? 0) + 1;
-        toast.success(t('player.favoriteSuccess'));
-      } else {
-        console.error('收藏失败:', data.message);
-        toast.error(t('player.favoriteFailed') + ': ' + data.message);
-      }
-    } catch (error) {
-      console.error('收藏失败:', error);
-      toast.error(t('player.favoriteFailed'));
-    }
-  }
-}
-
-// 获取收藏列表
-const fetchFavorites = async () => {
-  if (!isLoggedIn()) {
-    return;
-  }
-  
-  try {
-    const token = getToken();
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites`, {
-      method: 'GET',
-      headers: {
-        'Authorization': token
-      }
-    });
-    
-    const data = await response.json();
-    if (data.success) {
-      // 提取所有收藏的音乐ID
-      favoriteMusicIds.value = new Set(data.favorites.map(m => m.id));
-    }
-  } catch (error) {
-    console.error('获取收藏列表失败:', error);
+    if (valid()) toast.error(e.message || t('player.downloadVideoFailed'))
+  } finally {
+    if (revision === videoRevision) downloadingVideo.value = false
   }
 }
 
 // 下载音乐
-const downloadMusic = async () => {
-  const music = currentMusic.value
-  const localTicket = downloadTicket()
-  if (music) {
-    try {
-      // 使用fetch API获取音乐文件
-      const response = await fetch(await resolveMediaUrl(music.id));
-      if (!response.ok) throw new Error(t('track.downloadFailed'))
-      const blob = await response.blob();
-      if (!downloadStillCurrent(localTicket)) return
-
-      // 从 Content-Type 响应头中提取正确的文件扩展名
-      const contentType = response.headers.get('Content-Type') || 'audio/mpeg';
-      const extension = mapContentTypeToExtension(contentType);
-
-      // 创建下载链接
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${music.title}.${extension}`;
-
-      // 添加到DOM，点击并移除
-      document.body.appendChild(link);
-      link.click();
-      rememberDownload(localTicket, music, link.download)
-      document.body.removeChild(link);
-
-      // 释放URL对象
-      window.URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('下载音乐失败:', error);
-
-      toast.error(t('track.downloadFailed'));
-    }
-  }
-}
-
-// 将 Content-Type 映射到文件扩展名
-const mapContentTypeToExtension = (contentType) => {
-  const type = contentType.toLowerCase();
-  if (type.includes('flac')) return 'flac';
-  if (type.includes('wav')) return 'wav';
-  if (type.includes('ogg')) return 'ogg';
-  if (type.includes('aac')) return 'aac';
-  if (type.includes('m4a') || type.includes('mp4')) return 'm4a';
-  if (type.includes('wma')) return 'wma';
-  if (type.includes('ape')) return 'ape';
-  if (type.includes('mpeg') || type.includes('mp3')) return 'mp3';
-  console.warn('未知的 Content-Type:', contentType, '使用 mp3');
-  return 'mp3';
-}
+const downloadMusic = () => downloadTrack(currentMusic.value, toast)
 
 // 格式化时长为分秒格式
 const formatDuration = (duration) => {
@@ -1129,37 +1200,6 @@ const formatDuration = (duration) => {
 
 // 获取音乐封面URL
 const getCoverUrl = (music) => musicCoverUrl(music)
-
-// 处理封面图片加载错误
-const handleImageError = (event) => {
-  event.target.src = '/src/assets/default-cover.png'; // 使用默认封面
-}
-
-// 定期检查播放时间，确保歌词实时更新
-const startTimer = () => {
-  if (timeUpdateInterval) {
-    clearInterval(timeUpdateInterval);
-  }
-  
-  timeUpdateInterval = setInterval(() => {
-    // 从localStorage获取当前播放状态
-    const storedState = localStorage.getItem('globalPlayerState');
-    if (storedState) {
-      const state = JSON.parse(storedState);
-      
-      // 检查当前播放的音乐是否是本页面的音乐
-      const currentPlayingMusic = JSON.parse(localStorage.getItem('currentPlayingMusic') || 'null');
-      if (currentPlayingMusic && currentMusic.value && String(currentPlayingMusic.id) === String(currentMusic.value.id)) {
-        // 与全局播放器对齐时间/时长/播放态（歌词墙自行按时间插值）
-        currentTime.value = state.currentTime;
-        duration.value = state.duration;
-        isPlaying.value = state.isPlaying;
-      } else if (currentMusic.value) {
-        isPlaying.value = false
-      }
-    }
-  }, 300); // 每300毫秒更新一次，平衡性能和流畅度
-};
 
 /* ============================================================================
    全屏播放页：进度、模式、开合
@@ -1183,6 +1223,7 @@ const onSeekInput = (event) => {
 
 /** 松手：提交 seek 指令 */
 const onSeekCommit = (event) => {
+  if (!seekAllowed.value) { seeking.value = false; return }
   const time = Number(event.target.value) || 0
   seekPreview.value = time
   seeking.value = false
@@ -1197,6 +1238,8 @@ const onSeekCommit = (event) => {
 const onLyricSeek = (seconds) => {
   const time = Number(seconds)
   if (!Number.isFinite(time) || time < 0) return
+  if (previewSite && !routeIsCurrent()) { toast.info('请先点击播放当前曲目'); return }
+  if (!seekAllowed.value || (previewSite && time >= duration.value)) return
   sendPlayerCommand('seek', { time })
   if (!isPlaying.value) sendPlayerCommand('play')
 }
@@ -1270,7 +1313,7 @@ let touchStartX = 0
 let swipeTracking = false
 
 /** 从这些区域起手不参与下拉收起（进度条、控制键、链接等） */
-const SWIPE_IGNORE_SELECTOR = '.np__bottom, input, button, a, [role="slider"]'
+const SWIPE_IGNORE_SELECTOR = '.np__bottom, .np__lyrics, .np__comments-layer, input, button, a, [role="slider"]'
 
 function syncSwipeEnabled() {
   swipeEnabled = !!window.matchMedia?.('(max-width: 900px)')?.matches
@@ -1315,6 +1358,9 @@ function onTouchEnd() {
 
 // 初始化
 onMounted(async () => {
+  document.addEventListener('visibilitychange', syncVisibility)
+  window.addEventListener('keydown', onDialogKey)
+  dialog.value?.querySelector('.np__top button')?.focus({ preventScroll: true })
   // 兜底：若无 CSS 过渡（或 after-enter 未触发），定时放出 WebGL 背景
   backgroundReadyTimer = setTimeout(onAfterEnter, 700)
 
@@ -1330,7 +1376,7 @@ onMounted(async () => {
   window.addEventListener('resize', syncSwipeEnabled)
 
   // 监听自定义事件，以响应全局播放器的状态变化
-  window.addEventListener('playerStateChange', handlePlayerStateChange)
+  window.addEventListener('storage', onVideoIdentityChange)
   window.addEventListener(USER_VIP_SYNC_EVENT, handleVipSync)
   loadUserVipFromStorage()
   if (isLoggedIn()) {
@@ -1347,12 +1393,10 @@ onMounted(async () => {
     await loadMusicById(String(musicId))
   }
 
+  if (!dialog.value) return
   if (route.query.comments === '1') {
     commentsOpen.value = true
   }
-
-  // 获取收藏列表
-  await fetchFavorites();
 
   const videoJob = route.query.videoJob
   if (videoJob) {
@@ -1362,20 +1406,23 @@ onMounted(async () => {
 
 // 组件卸载时移除事件监听和定时器
 onUnmounted(() => {
-  stopClipPreview()
-  revokeClipPreviewBlobs()
+  detailRequestSeq++
+  document.removeEventListener('visibilitychange', syncVisibility)
+  window.removeEventListener('keydown', onDialogKey)
+  nextTick(() => {
+    const target = returnFocus?.isConnected && returnFocus !== document.body
+      ? returnFocus : document.querySelector('.gp-track__open')
+    target?.focus({ preventScroll: true })
+  })
+  window.removeEventListener('storage', onVideoIdentityChange)
+  resetVideoContext()
   if (backgroundReadyTimer) {
     clearTimeout(backgroundReadyTimer)
     backgroundReadyTimer = null
   }
   document.body.style.overflow = previousBodyOverflow
   window.removeEventListener('resize', syncSwipeEnabled)
-  window.removeEventListener('playerStateChange', handlePlayerStateChange)
   window.removeEventListener(USER_VIP_SYNC_EVENT, handleVipSync)
-  if (timeUpdateInterval) {
-    clearInterval(timeUpdateInterval);
-    timeUpdateInterval = null;
-  }
 })
 
 /* ============================================================================
@@ -1800,6 +1847,7 @@ watch(
   color: var(--n-accent);
 }
 
+.np__result { width: 100%; max-height: 60vh; }
 .np__notice {
   display: flex;
   align-items: flex-start;
@@ -2349,5 +2397,40 @@ watch(
   .np-comments-enter-from .np__comments-body {
     transition-delay: 0ms;
   }
+}
+
+.np__scrim { background:linear-gradient(115deg,rgba(11,14,22,.65),rgba(11,14,22,.84) 68%,rgba(11,14,22,.94)); }
+.np-tabs { flex:none; display:flex; align-items:center; gap:var(--n-space-4); margin-bottom:var(--n-space-2); border-bottom:1px solid var(--n-line); }
+.np-tabs button { font:inherit; font-size:var(--n-text-sm); font-weight:600; color:var(--n-text-muted); background:none; padding:10px 3px; cursor:pointer; border:0; border-bottom:2px solid transparent; }
+.np-tabs button[aria-pressed="true"] { border-color:var(--n-accent); color:var(--n-accent); }
+.np-tabs > :nth-child(3) { margin-inline-start:auto; }
+.np-tabs { flex-wrap:wrap; row-gap:2px; }
+.np-tabs :deep(.n-btn--round) { flex:none; }
+.np-tabs button:focus-visible { outline:2px solid var(--n-accent); }
+.np__lyrics :deep(.wall) { flex:1; height:0; min-height:0; }
+.np__aside { justify-content:safe center; }
+.np__cover { flex:none; }
+.np__seek-input:disabled { cursor:default; }
+@media (min-width:901px) {
+  .np__body { width:min(100%,1480px); align-self:center; grid-template-columns:minmax(300px,40%) minmax(0,1fr); gap:clamp(32px,5vw,80px); }
+  .np__cover { width:min(100%,clamp(240px,42dvh,420px)); }
+  .np__title { text-wrap:balance; }
+}
+@media (max-width:900px) and (orientation:portrait) {
+  .np__cover { width:min(66vw,29dvh,300px); }
+  .np__lyrics { min-height:0; }
+  .np__body { grid-template-rows:auto minmax(0,1fr); }
+}
+@media (max-height:700px) and (orientation:portrait) {
+  .np__cover { width:min(36vw,18dvh); }
+  .np__meta,.np__app-banner { display:none; }
+}
+@media (max-width:900px) {
+  .np__top { grid-template-columns:auto minmax(0,1fr) auto; gap:4px; padding-inline:8px; }
+  .np__top-title { justify-self:stretch; }
+}
+@media (max-width:390px) {
+  .np__top-actions { gap:0; }
+  .np__top-actions .np-icon { width:36px; }
 }
 </style>

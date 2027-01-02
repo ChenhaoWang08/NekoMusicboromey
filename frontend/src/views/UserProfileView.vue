@@ -46,6 +46,8 @@
           class="tabs__btn"
           :class="{ 'tabs__btn--active': activeTab === tab.key }"
           :aria-selected="activeTab === tab.key"
+          :tabindex="activeTab === tab.key ? 0 : -1"
+          @keydown="navigateTabs"
           @click="changeTab(tab.key)"
         >
           {{ tab.label }}
@@ -152,6 +154,7 @@
 </template>
 
 <script setup>
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import API_CONFIG from '@/config/apiConfig.js'
 import { useToast } from '@/composables/useToast'
@@ -257,6 +260,17 @@ const formatDate = (dateString) => {
 }
 
 // 切换标签页
+function navigateTabs(event) {
+  const buttons = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')]
+  const index = buttons.indexOf(event.currentTarget)
+  const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: buttons.length - 1 }[event.key]
+  if (!Number.isInteger(next)) return
+  event.preventDefault()
+  const target = buttons[(next + buttons.length) % buttons.length]
+  target.focus()
+  target.click()
+}
+
 const changeTab = (tabKey) => {
   activeTab.value = tabKey
 }
@@ -264,21 +278,23 @@ const changeTab = (tabKey) => {
 // 昵称、邮箱、密码与登录设备统一由 NekoAuth 账号中心维护。
 const openNekoAuthAccountCenter = async () => {
   if (accountCenterLoading.value) return
+  const owner = authToken.value
   accountCenterLoading.value = true
+  const deadline = requestDeadline(10000)
   try {
     const response = await fetch(
-      `${API_CONFIG.BASE_URL}/api/user/sso/portal-url?target=account`
+      `${API_CONFIG.BASE_URL}/api/user/sso/portal-url?target=account`, { signal: deadline.signal }
     )
     const data = await response.json().catch(() => ({}))
     const url = data?.data?.url
     if (!response.ok || !data.success || typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
       throw new Error(data.message || t('profile.accountCenterFailed'))
     }
-    window.location.assign(url)
+    if (owner === authToken.value && owner) window.location.assign(url)
   } catch (error) {
-    console.error('打开 NekoAuth 账号中心失败:', error)
-    toast.error(error.message || t('profile.accountCenterFailed'))
+    toast.error(t('profile.accountCenterFailed'))
   } finally {
+    deadline.dispose()
     accountCenterLoading.value = false
   }
 }

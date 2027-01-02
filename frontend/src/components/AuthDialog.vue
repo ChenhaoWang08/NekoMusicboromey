@@ -7,10 +7,11 @@
  */
 import { watch, onUnmounted } from 'vue'
 import { useAuthDialog } from '@/composables/useAuthDialog'
+import { NButton, NModal } from '@/ui'
 import AuthPanel from '@/layouts/AuthPanel.vue'
 import NIcon from '@/icons/NIcon.vue'
 
-const { isOpen, initialTab, closeAuthDialog } = useAuthDialog()
+const { isOpen, initialTab, closeAuthDialog, authFailed, retryLogin } = useAuthDialog()
 
 function onKeydown(event) {
   if (event.key === 'Escape') closeAuthDialog()
@@ -33,6 +34,10 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <NModal :model-value="authFailed" size="sm" :title="$t('auth.dialogLabel')" @update:model-value="closeAuthDialog">
+    <p role="alert">{{ $t(initialTab === 'register' ? 'auth.registerFailed' : 'auth.loginFailed') }}</p>
+    <NButton variant="primary" icon="refresh" @click="retryLogin">{{ $t('common.retry') }}</NButton>
+  </NModal>
   <Teleport to="body">
     <Transition name="auth-dialog">
       <div v-if="isOpen" class="auth-dialog" @mousedown.self="closeAuthDialog">

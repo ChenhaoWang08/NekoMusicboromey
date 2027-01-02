@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { createScrollRestorer } from './workspace.js'
 import { watch } from 'vue'
 import { openAuthDialog } from '@/composables/useAuthDialog'
 import { t, locale } from '@/i18n'
@@ -30,6 +31,7 @@ const adminGuard = async (to) => {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  scrollBehavior: createScrollRestorer(window),
   routes: [
     {
       path: '/',

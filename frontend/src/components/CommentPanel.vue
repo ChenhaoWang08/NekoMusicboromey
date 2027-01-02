@@ -6,7 +6,7 @@
  * 结构为「楼层 + 楼层内回复」两层：回复再回复仍挂回同一楼层，用 @昵称 标记对象。
  * 每条评论展示头像、昵称、时间与 IP 归属地。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import NIcon from '@/icons/NIcon.vue'
 import NButton from '@/ui/NButton.vue'
 import { avatarUrl, useAvatarVersion } from '@/utils/userAvatar'
@@ -25,7 +25,7 @@ const emit = defineEmits(['count'])
 const PAGE_SIZE = 20
 const MAX_LENGTH = 500
 
-const { isLoggedIn } = useAuth()
+const { isLoggedIn, token } = useAuth()
 const avatarVersion = useAvatarVersion()
 const toast = useToast()
 
@@ -71,7 +71,25 @@ function applyPage(data, append) {
   emit('count', commentTotal.value)
 }
 
+const loadFailed = ref(false)
+let context = 0
+let revision = 0
+const deleting = new Set()
+onBeforeUnmount(() => { context++ })
+
+// 读操作按最新页请求生效，写操作只属于发起时的账号和歌曲。
+function currentPanel() {
+  const generation = context
+  const owner = token.value
+  return () => generation === context && owner === localStorage.getItem('userToken')
+}
+
 async function load(reset = true) {
+  if (!reset && (loading.value || loadingMore.value || !hasMore.value)) return
+  const active = currentPanel()
+  const ticket = ++revision
+  const valid = () => active() && ticket === revision
+  loadFailed.value = false
   const targetPage = reset ? 1 : page.value + 1
   if (reset) {
     loading.value = true
@@ -80,19 +98,28 @@ async function load(reset = true) {
   }
   try {
     const data = await fetchComments(props.musicId, { page: targetPage, pageSize: PAGE_SIZE })
+    if (!valid()) return
     page.value = targetPage
     applyPage(data, !reset)
   } catch (e) {
+    if (!valid()) return
+    loadFailed.value = true
     toast.error(e.message || t('comment.loadFailed'))
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (valid()) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
 watch(
-  () => props.musicId,
+  [() => props.musicId, token],
   () => {
+    context++
+    deleting.clear()
+    submitting.value = false
+    hasMore.value = false
     floors.value = []
     commentTotal.value = 0
     floorTotal.value = 0
@@ -100,7 +127,7 @@ watch(
     content.value = ''
     load(true)
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 function startReply(floor, reply = null) {
@@ -121,6 +148,8 @@ function cancelReply() {
 }
 
 async function submit() {
+  const active = currentPanel()
+  if (!active() || submitting.value) return
   if (!isLoggedIn.value) {
     openAuthDialog()
     return
@@ -134,25 +163,34 @@ async function submit() {
       content: text,
       parentId: replyTarget.value?.id ?? null,
     })
-    content.value = ''
-    replyTarget.value = null
+    if (!active()) return
+    if (content.value.trim() === text) {
+      content.value = ''
+      replyTarget.value = null
+    }
     await load(true)
-    toast.success(t('comment.postSuccess'))
+    if (active()) toast.success(t('comment.postSuccess'))
   } catch (e) {
-    toast.error(e.message || t('comment.postFailed'))
+    if (active()) toast.error(e.message || t('comment.postFailed'))
   } finally {
-    submitting.value = false
+    if (active()) submitting.value = false
   }
 }
 
 async function remove(comment) {
+  const active = currentPanel()
+  if (!active() || !comment.canDelete || deleting.has(comment.id)) return
   if (typeof window !== 'undefined' && !window.confirm(t('comment.deleteConfirm'))) return
   try {
+    deleting.add(comment.id)
     await deleteComment(comment.id)
+    if (!active()) return
     await load(true)
-    toast.success(t('comment.deleted'))
+    if (active()) toast.success(t('comment.deleted'))
   } catch (e) {
-    toast.error(e.message || t('comment.deleteFailed'))
+    if (active()) toast.error(e.message || t('comment.deleteFailed'))
+  } finally {
+    if (active()) deleting.delete(comment.id)
   }
 }
 </script>
@@ -202,6 +240,10 @@ async function remove(comment) {
 
     <div class="cmt__list">
       <p v-if="loading" class="cmt__state">{{ $t('comment.loading') }}</p>
+      <div v-else-if="loadFailed" class="cmt__state" role="alert">
+        {{ $t('comment.loadFailed') }}
+        <NButton size="sm" @click="load(true)">{{ $t('common.retry') }}</NButton>
+      </div>
       <p v-else-if="!floors.length" class="cmt__state">{{ $t('comment.empty') }}</p>
 
       <article v-for="floor in floors" :key="floor.id" class="cmt__floor">

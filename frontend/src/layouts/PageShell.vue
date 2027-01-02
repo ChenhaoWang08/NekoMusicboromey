@@ -58,12 +58,12 @@ const classes = computed(() => [
   z-index: var(--n-z-content);
   width: 100%;
   margin: 0 auto;
-  padding: clamp(22px, 3.5vw, 40px) var(--n-content-gutter) 72px;
+  padding: var(--n-space-6) var(--n-content-gutter) var(--n-space-12);
 }
 
 .n-page--narrow { max-width: 560px; }
 .n-page--default { max-width: var(--n-shell-max); }
-.n-page--wide { max-width: 1440px; }
+.n-page--wide { max-width: 1600px; }
 .n-page--xwide { max-width: 1680px; }
 .n-page--full { max-width: none; }
 
@@ -91,12 +91,8 @@ const classes = computed(() => [
 }
 
 .n-page__title {
-  font-size: clamp(1.6rem, 3vw, 2.2rem);
-  line-height: var(--n-leading-tight);
-  background: var(--n-gradient-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  font: var(--n-type-page);
+  color: var(--n-text);
 }
 
 .n-page__subtitle {

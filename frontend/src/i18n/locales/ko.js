@@ -4,6 +4,46 @@
  * 키는 백엔드 네임스페이스를 그대로 따릅니다. 번역이 없는 항목은 zh-CN → en 순으로 내려갑니다.
  */
 export default {
+  tide: {
+    "title": "분위기",
+    "original": "원본",
+    "rain": "밤비",
+    "storm": "소나기",
+    "lake": "호수",
+    "sun": "햇살",
+    "dusk": "노을",
+    "motion": "모션 허용",
+    "drops": "전체 화면 물방울",
+    "spontaneous": "가끔 물방울 표시",
+    "glass": "유리 효과",
+    "hint": "비와 폭우에서는 재생 화면 전체에 소리 없이 물방울이 흐릅니다. 음악과 함께 멈춥니다."
+  },
+  m07: {
+    "loadAudio": "미리 듣기 불러오기",
+    "submitFailed": "제출 상태를 확인하세요.",
+    "reset": "NekoAuth에서 비밀번호를 재설정하세요.",
+    "returning": "{client} 앱으로 돌아가는 중",
+    "manual": "앱이 열리지 않으면 아래 버튼을 누르세요.",
+    "open": "NekoMusic 열기",
+    "reopen": "NekoMusic 다시 열기",
+    "expired": "로그인 링크 만료",
+    "again": "앱으로 돌아가 다시 로그인하세요."
+  },
+  libraryUi: {
+    cloud: '클라우드',
+    device: '기기 사본',
+    checking: '계정 확인 중',
+    blocked: '계정을 확인할 수 없어 개인 데이터를 숨겼습니다',
+    grid: '그리드',
+    list: '목록',
+    filter: '불러온 재생목록 필터',
+    sort: '이름순',
+    noMatch: '일치하는 재생목록 없음',
+    expand: '설명 펼치기',
+    failed: '즐겨찾기를 불러올 수 없습니다',
+    scope: '불러온 재생목록만 표시',
+    importHere: '이 재생목록으로 가져오기',
+  },
   common: {
     loadingApp: '앱을 불러오는 중…',
     needLogin: '먼저 로그인해 주세요',
@@ -25,6 +65,21 @@ export default {
     play: '재생',
   },
 
+  workspace: {
+    navigation: '음악 메뉴',
+    discover: '발견',
+    ranking: '차트',
+    latest: '최신',
+    playlists: '재생목록',
+    favorites: '즐겨찾기',
+    local: '로컬 음악 보관함',
+    import: 'LXMC 가져오기',
+    lyrics: '가사 도구',
+    upload: '음악 업로드',
+    back: '뒤로',
+    forward: '앞으로',
+  },
+
   nav: {
     searchPlaceholder: '곡명, 아티스트, 가사 또는 곡 ID로 검색',
     searchArtist: '아티스트: {artist}',
@@ -38,6 +93,7 @@ export default {
     avatarAlt: '사용자 프로필 사진',
     myPlaylists: '내 플레이리스트',
     myFavorites: '내 즐겨찾기',
+    logoutUnconfirmed: '이 기기의 로그인 정보를 삭제했습니다. 서버 로그아웃은 확인되지 않았습니다. 특히 공용 기기에서는 연결 후 NekoAuth에서 로그아웃을 확인하세요.',
     logout: '로그아웃',
     login: '로그인',
     language: '언어',
@@ -121,6 +177,14 @@ export default {
   },
 
   home: {
+    discover: '음악 둘러보기',
+    quietTitle: '고요 속에 귀를 기울여요.',
+    picked: '지금 이 순간을 위한 선곡',
+    featured: '추천 플레이리스트',
+    popular: '인기 곡',
+    newSongs: '최신 음악',
+    prevGroup: '이전 그룹',
+    nextGroup: '다음 그룹',
     title: '홈',
     greetingNight: '늦은 밤이네요',
     greetingMorning: '좋은 아침입니다',
@@ -281,6 +345,13 @@ export default {
     desc: '죄송합니다. 요청하신 페이지가 존재하지 않거나 삭제되었습니다.',
   },
   player: {
+    volume: '음량',
+    spectrum: '스펙트럼',
+    lyricsTab: '가사',
+    detailError: '상세 정보 오류',
+    mediaError: '오디오 로딩 오류',
+    decodeError: '오디오 디코딩 오류',
+
     dialogAria: '재생 중',
     lyricsAria: '가사',
     collapse: '재생 페이지 접기',
@@ -336,6 +407,9 @@ export default {
     unfavoriteFailed: '즐겨찾기 제거 실패',
     playlistAlreadyEmpty: '재생 목록이 이미 비어 있습니다',
     playlistCleared: '재생 목록을 비웠습니다',
+    previewDenied: '테스트 서버에서 미리듣기를 거부했습니다(403). 관리자에게 권한 확인을 요청하세요.',
+    playDenied: '재생 권한이 없습니다',
+    playLimited: '재생 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.',
     playUrlFailed: '재생 주소를 가져오지 못했습니다. 다시 시도해 주세요',
     notPlayable: '이 곡은 현재 재생할 수 없습니다',
     modeListLoop: '목록 반복',

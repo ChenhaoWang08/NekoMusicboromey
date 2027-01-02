@@ -5,6 +5,46 @@
  * 其它语言缺哪条就回落到这里，因此新增文案只改这一个文件不会让别的语言报错。
  */
 export default {
+  tide: {
+    "title": "听歌氛围",
+    "original": "原色",
+    "rain": "夜雨",
+    "storm": "骤雨",
+    "lake": "静湖",
+    "sun": "晴潮",
+    "dusk": "余晖",
+    "motion": "允许动态效果",
+    "drops": "全屏水珠",
+    "spontaneous": "偶尔自动滴落",
+    "glass": "玻璃质感",
+    "hint": "夜雨和骤雨会在播放页上叠加无声水珠，音乐暂停时水珠也会停下。"
+  },
+  m07: {
+    "loadAudio": "加载试听",
+    "submitFailed": "提交失败，请检查提交状态",
+    "reset": "请前往 NekoAuth 重置密码。",
+    "returning": "正在返回 {client}",
+    "manual": "若未自动打开客户端，请点击下方按钮。",
+    "open": "打开 NekoMusic",
+    "reopen": "重新打开 NekoMusic",
+    "expired": "登录交接已失效",
+    "again": "请返回客户端重新登录。"
+  },
+  libraryUi: {
+    cloud: '云端',
+    device: '本机副本',
+    checking: '正在确认身份',
+    blocked: '暂时无法确认身份，个人数据已隐藏',
+    grid: '网格',
+    list: '列表',
+    filter: '筛选已加载的歌单',
+    sort: '按名称排序',
+    noMatch: '没有匹配的歌单',
+    expand: '展开描述',
+    failed: '收藏加载失败',
+    scope: '仅显示已加载的歌单',
+    importHere: '导入到此歌单',
+  },
   common: {
     loadingApp: '正在加载应用…',
     needLogin: '请先登录',
@@ -27,6 +67,21 @@ export default {
     unknown: '未知',
   },
 
+  workspace: {
+    navigation: '音乐导航',
+    discover: '发现',
+    ranking: '排行',
+    latest: '最新',
+    playlists: '歌单',
+    favorites: '收藏',
+    local: '本机音乐库',
+    import: '导入 LXMC',
+    lyrics: '歌词工具',
+    upload: '上传音乐',
+    back: '后退',
+    forward: '前进',
+  },
+
   nav: {
     searchPlaceholder: '搜索歌名、歌手、歌词或歌曲 ID',
     searchArtist: '艺人：{artist}',
@@ -40,6 +95,7 @@ export default {
     avatarAlt: '用户头像',
     myPlaylists: '我的歌单',
     myFavorites: '我的收藏',
+    logoutUnconfirmed: '本机登录已清除，服务器未确认退出。请联网后在 NekoAuth 确认退出，尤其是在共享设备上。',
     logout: '退出',
     login: '登录',
     language: '语言',
@@ -141,6 +197,14 @@ export default {
   },
 
   home: {
+    discover: '发现音乐',
+    quietTitle: '静下来，听见自己。',
+    picked: '为此刻精选',
+    featured: '精选歌单',
+    popular: '热门曲目',
+    newSongs: '最新音乐',
+    prevGroup: '上一组',
+    nextGroup: '下一组',
     title: '首页',
     greetingNight: '夜深了',
     greetingMorning: '早上好',
@@ -350,6 +414,13 @@ export default {
     desc: '抱歉，您访问的页面不存在或已被移除。',
   },
   player: {
+    volume: '音量',
+    spectrum: '音乐频谱',
+    lyricsTab: '歌词',
+    detailError: '详情加载失败',
+    mediaError: '音频加载失败',
+    decodeError: '音频解码失败',
+
     dialogAria: '正在播放',
     lyricsAria: '歌词',
     collapse: '收起播放页',
@@ -406,6 +477,9 @@ export default {
     unfavoriteFailed: '取消收藏失败',
     playlistAlreadyEmpty: '播放列表已经是空的',
     playlistCleared: '播放列表已清空',
+    previewDenied: '测试站拒绝了这首歌的试听请求（403），请联系测试站管理员核对授权。',
+    playDenied: '当前请求没有播放权限',
+    playLimited: '播放请求过于频繁，请稍后再试',
     playUrlFailed: '获取播放地址失败，请重试',
     notPlayable: '该音乐暂时无法播放',
     modeListLoop: '列表循环',

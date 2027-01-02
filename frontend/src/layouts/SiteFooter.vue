@@ -74,11 +74,14 @@ const links = computed(() => [
   margin: 0 auto;
   padding: var(--n-space-8) 0 var(--n-space-4);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(15rem, 1fr) minmax(0, 3fr);
   gap: var(--n-space-4) var(--n-space-8);
   align-items: start;
 }
 
+.site-footer__info { min-width: 0; overflow-wrap: anywhere; }
+.site-footer__info a[href*="beian.miit.gov.cn"] { display:inline-block; white-space:nowrap; }
+.site-footer__links { min-width:0; overflow-wrap:anywhere; }
 .site-footer__info p {
   margin: 0 0 var(--n-space-1);
   font-size: var(--n-text-sm);
@@ -125,6 +128,19 @@ const links = computed(() => [
 
 .site-footer__bottom p {
   margin: 0;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .site-footer__info a,
+  .site-footer__link {
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    align-items: center;
+    vertical-align: middle;
+  }
+
+  .site-footer__info p a { display: inline-flex; }
 }
 
 @media (max-width: 900px) {

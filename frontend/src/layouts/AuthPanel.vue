@@ -131,12 +131,12 @@ async function startNekoAuthLogin() {
   try {
     const response = activeTab.value === 'register'
       ? await axios.get(`${API_CONFIG.BASE_URL}/api/user/sso/portal-url`, {
-          params: { target: 'register' },
+          params: { target: 'register' }, timeout: 10000,
         })
       : await axios.post(`${API_CONFIG.BASE_URL}/api/user/sso/login-entry`, {
           client: 'web',
           returnTo: safeReturnTo || '/',
-        })
+        }, { timeout: 10000 })
     const url = response.data?.data?.url
     if (!response.data?.success || typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
       throw new Error(response.data?.message || t('auth.loginFailed'))
@@ -144,7 +144,7 @@ async function startNekoAuthLogin() {
     window.location.assign(url)
   } catch (error) {
     loginLoading.value = false
-    loginError.value = error.response?.data?.message || error.message || t('auth.loginFailed')
+    loginError.value = t('auth.loginFailed')
   }
 }
 

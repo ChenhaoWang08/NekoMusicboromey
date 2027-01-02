@@ -1,3 +1,5 @@
+import { readAuthSessionHint } from '@/utils/sessionGuard.js'
+import { requestDeadline } from '@/utils/requestDeadline.js'
 /**
  * userStore —— 内存中的用户资料
  * ------------------------------------------------------------
@@ -29,7 +31,13 @@ export function getToken() {
 
 /** 同步读取内存中的用户资料 */
 export function getUser() {
-  return user.value
+  return verifiedUser()
+}
+
+// 登录令牌变化后，旧内存资料不能作为新账号的所有权凭据。
+export function verifiedUser() {
+  const current = user.value
+  return current && loadedToken && loadedToken === getToken() ? current : null
 }
 
 /** 响应式读取：`const user = useUser()` */
@@ -49,15 +57,15 @@ function notify(previousValue) {
 /** 覆盖内存中的用户资料（不落盘） */
 export function setUser(next) {
   const previous = user.value ? JSON.stringify(user.value) : null
-  user.value = next || null
   loaded = !!next
   loadedToken = next ? getToken() : null
+  user.value = next || null
   notify(previous)
 }
 
 /** 局部更新内存中的用户资料（不落盘），如改昵称、VIP 合并 */
 export function patchUser(patch) {
-  if (!user.value || !patch) return
+  if (!verifiedUser() || !patch) return
   const previous = JSON.stringify(user.value)
   user.value = { ...user.value, ...patch }
   notify(previous)
@@ -85,39 +93,37 @@ export async function loadUserInfo({ force = false } = {}) {
   }
   // 首屏、顶栏和账号页会同时请求资料；合并成一次请求，避免重复触发
   // NekoAuth 共享会话校验与 IP 限流。
-  if (loadInFlight) {
-    if (loadInFlightToken === token) return loadInFlight
-    try {
-      await loadInFlight
-    } catch {
-      /* 旧请求失败不影响新 Token 的加载 */
-    }
-    if (getToken() !== token) return null
-  }
+  if (loadedToken && loadedToken !== token) clearUser()
+  if (loadInFlight && loadInFlightToken === token) return loadInFlight
   if (loaded && loadedToken === token && !force) return user.value
 
-  loadInFlight = (async () => {
+  const hint = readAuthSessionHint()
+  const deadline = requestDeadline(10000)
+  const request = (async () => {
     try {
       const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/info`, {
         method: 'GET',
+        signal: deadline.signal,
         credentials: 'include',
         headers: { Authorization: token }
       })
       const data = await response.json().catch(() => ({}))
-      if (getToken() === token && response.ok && data?.success && data?.data?.user) {
+      if (loadInFlight === request && getToken() === token && readAuthSessionHint() === hint && response.ok && data?.success && data?.data?.user) {
         setUser(data.data.user)
       }
     } catch {
       /* 网络异常：保留内存中已有资料 */
     }
-    return user.value
+    return getToken() === token ? verifiedUser() : null
   })()
+  loadInFlight = request
   loadInFlightToken = token
 
   try {
-    return await loadInFlight
+    return await request
   } finally {
-    if (loadInFlightToken === token) {
+    deadline.dispose()
+    if (loadInFlight === request) {
       loadInFlight = null
       loadInFlightToken = null
     }

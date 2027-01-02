@@ -24,7 +24,7 @@ async function request(url, options = {}) {
   } catch {
     body = null
   }
-  if (!response.ok || (body && body.success === false)) {
+  if (!response.ok || body?.success !== true || !body.data) {
     throw new Error((body && body.message) || t('api.requestFailed', { status: response.status }))
   }
   return body
@@ -37,7 +37,13 @@ export async function fetchComments(musicId, { page = 1, pageSize } = {}) {
   const body = await request(`${API_CONFIG.BASE_URL}${ENDPOINT}?${params.toString()}`, {
     headers: authHeaders(),
   })
-  return body?.data ?? { comments: [], total: 0, totalComments: 0, hasMore: false }
+  const data = body.data
+  if (String(data.musicId) !== String(musicId) || data.page !== page ||
+      !Array.isArray(data.comments) || typeof data.hasMore !== 'boolean' ||
+      ![data.total, data.totalComments].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    throw new Error(t('comment.loadFailed'))
+  }
+  return data
 }
 
 /** 发表评论（parentId 为空）或回复（parentId 为楼层 / 回复的 id）。 */
@@ -48,14 +54,17 @@ export async function postComment({ musicId, content, parentId = null }) {
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   })
-  return body?.data ?? null
+  if (!body.data.id || String(body.data.musicId) !== String(musicId)) throw new Error(t('comment.postFailed'))
+  return body.data
 }
 
 /** 删除自己的评论（管理员令牌可删任意一条）。 */
 export async function deleteComment(id) {
   const params = new URLSearchParams({ id: String(id) })
-  return request(`${API_CONFIG.BASE_URL}${ENDPOINT}?${params.toString()}`, {
+  const body = await request(`${API_CONFIG.BASE_URL}${ENDPOINT}?${params.toString()}`, {
     method: 'DELETE',
     headers: authHeaders(),
   })
+  if (String(body.data.id) !== String(id)) throw new Error(t('comment.deleteFailed'))
+  return body
 }

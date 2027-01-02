@@ -65,6 +65,7 @@ export async function requestStemSeparation(musicId, { signal, onProgress } = {}
       throw new Error(frame.data?.message || 'separation_failed')
     }
     if (frame.event === 'done') {
+      if (!frame.data?.vocalsUrl || !frame.data?.accompanimentUrl) throw new Error('separation_url_missing')
       return {
         vocalsUrl: absoluteMediaUrl(frame.data?.vocalsUrl),
         accompanimentUrl: absoluteMediaUrl(frame.data?.accompanimentUrl),
@@ -73,32 +74,37 @@ export async function requestStemSeparation(musicId, { signal, onProgress } = {}
     return null
   }
 
-  while (true) {
-    const { done, value } = await reader.read()
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
-    let newline
-    while ((newline = buffer.indexOf('\n')) >= 0) {
-      let line = buffer.slice(0, newline)
-      buffer = buffer.slice(newline + 1)
-      if (line.endsWith('\r')) line = line.slice(0, -1)
-      if (!line) {
-        const result = dispatch(parseSseFrame(eventName, dataLines.join('\n')))
-        eventName = ''
-        dataLines = []
-        if (result) {
-          reader.cancel().catch(() => {})
-          return result
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+      let newline
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        let line = buffer.slice(0, newline)
+        buffer = buffer.slice(newline + 1)
+        if (line.endsWith('\r')) line = line.slice(0, -1)
+        if (!line) {
+          const result = dispatch(parseSseFrame(eventName, dataLines.join('\n')))
+          eventName = ''
+          dataLines = []
+          if (result) {
+            return result
+          }
+        } else if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim()
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trimStart())
         }
-      } else if (line.startsWith('event:')) {
-        eventName = line.slice(6).trim()
-      } else if (line.startsWith('data:')) {
-        dataLines.push(line.slice(5).trimStart())
       }
+      if (done) break
     }
-    if (done) break
-  }
 
-  const finalResult = dispatch(parseSseFrame(eventName, dataLines.join('\n')))
-  if (finalResult) return finalResult
-  throw new Error('separation_interrupted')
+    const finalResult = dispatch(parseSseFrame(eventName, dataLines.join('\n')))
+    if (finalResult) return finalResult
+    throw new Error('separation_interrupted')
+  } finally {
+    // 成功、异常和切歌取消都必须释放流，不能继续接收旧任务。
+    reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
 }

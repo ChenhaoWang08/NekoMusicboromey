@@ -4,6 +4,7 @@
  * ------------------------------------------------------------
  * 黑偏青 + 圆角矩形；无高亮条。
  */
+import { historySteps } from '@/router/workspace.js'
 import { useRouter } from 'vue-router'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard } from '@/ui'
@@ -12,7 +13,7 @@ import { PageShell, AmbientBackdrop } from '@/layouts'
 const router = useRouter()
 
 function goBack() {
-  if (window.history.length > 1) router.back()
+  if (historySteps(window.history.state).back) router.back()
   else router.push('/')
 }
 </script>

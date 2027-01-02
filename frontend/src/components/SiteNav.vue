@@ -1,147 +1,145 @@
 <script setup>
-/**
- * SiteNav —— 普通用户页面的横向导航
- * ------------------------------------------------------------
- * 桌面端位于品牌顶栏下方，移动端切换为底部导航。
- * 不占用左侧固定栏，让用户页面保持完整内容宽度。
- */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import NIcon from '@/icons/NIcon.vue'
-import { t, locale } from '@/i18n'
+import { NButton } from '@/ui'
+import { t } from '@/i18n'
+import { primaryLinks, libraryLinks, accountLinks, activeEntry } from '@/router/workspace.js'
 
+const props = defineProps({ mode: String, expanded: Boolean, signedIn: Boolean })
+const emit = defineEmits(['closed'])
 const route = useRoute()
-
-const links = computed(() => [
-  { to: '/', name: 'home', icon: 'home', label: t('sidebar.discover') },
-  { to: '/ranking', name: 'ranking', icon: 'chart', label: t('sidebar.ranking') },
-  { to: '/latest', name: 'latest', icon: 'sparkles', label: t('sidebar.latest') },
-  { to: '/playlists', name: 'playlists', icon: 'list-music', label: t('sidebar.playlists') },
-  { to: '/favorites', name: 'favorites', icon: 'heart', label: t('sidebar.favorites') },
-  { to: '/local-library', name: 'local-library', icon: 'download', label: String(locale.value).toLowerCase().startsWith('en') ? 'Local library' : '本机音乐库' },
-  { to: '/lxmusic', name: 'lxmusic', icon: 'file-up', label: t('sidebar.lxmusic') },
-  { to: '/tools-lyr', name: 'tools-lyr', icon: 'audio-lines', label: t('sidebar.lyrics') },
-  { to: '/download', name: 'download', icon: 'download', label: t('sidebar.download') },
-])
-
-const mobileLinks = computed(() => links.value.slice(0, 5))
-
-const isActive = (item) => {
-  if (item.name === 'home') return route.name === 'home'
-  if (item.name === 'playlists') return ['playlists', 'playlist-detail', 'create-playlist'].includes(route.name)
-  return route.name === item.name
+const drawer = ref(null)
+const groups = computed(() => props.signedIn
+  ? [primaryLinks, libraryLinks, accountLinks]
+  : [primaryLinks, libraryLinks])
+const label = key => key === 'VIP' ? key : t(key)
+function close() {
+  if (drawer.value?.open) drawer.value.close()
 }
+watch([() => route.fullPath, () => props.mode], close)
+defineExpose({ open: () => drawer.value.showModal() })
 </script>
+
+<template>
+  <nav id="workspace-nav" class="site-nav" :class="{ expanded, bottom: mode === 'bottom' }"
+       :aria-label="t('workspace.navigation')">
+    <div v-for="(links, i) in (mode === 'bottom' ? [primaryLinks] : groups)" :key="i" class="nav-group">
+      <RouterLink v-for="[name, icon, key] in links" :key="name" :to="{ name }"
+                  class="nav-link" :class="{ current: activeEntry(route.name) === name }"
+                  :aria-label="label(key)" :title="label(key)">
+        <NIcon :name="icon" :size="20" />
+        <span v-if="expanded || mode === 'bottom'">{{ label(key) }}</span>
+      </RouterLink>
+    </div>
+  </nav>
+
+  <!-- 原生模态对话框负责键盘焦点、Esc 与关闭时的焦点恢复。 -->
+  <dialog ref="drawer" id="workspace-menu" :aria-label="t('workspace.navigation')"
+          @click.self="close" @close="emit('closed')">
+    <div class="drawer-body">
+      <div class="drawer-heading">
+        {{ t('workspace.navigation') }}
+        <NButton variant="ghost" icon="close" :aria-label="t('common.close')" autofocus @click="close" />
+      </div>
+      <nav :aria-label="t('workspace.navigation')">
+        <div v-for="(links, i) in groups" :key="i" class="nav-group">
+          <RouterLink v-for="[name, icon, key] in links" :key="name" :to="{ name }"
+                      class="nav-link" :class="{ current: activeEntry(route.name) === name }" @click="close">
+            <NIcon :name="icon" :size="20" />
+            {{ label(key) }}
+          </RouterLink>
+        </div>
+      </nav>
+    </div>
+  </dialog>
+</template>
 
 <style scoped>
 .site-nav {
-  position: sticky;
-  top: var(--app-header-h, var(--n-header-height));
+  position: fixed;
+  inset: var(--app-header-h, var(--n-header-height)) auto var(--dock-height) 0;
+  width: var(--nav-width);
   z-index: var(--n-z-sticky);
+  background: var(--n-bg);
+  border-right: 1px solid var(--n-line-subtle);
+  padding: .75rem .5rem .75rem max(.5rem, var(--n-safe-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.site-nav.expanded { padding: var(--n-space-6) 12px var(--n-space-6) max(12px, var(--n-safe-left)); }
+.nav-group { display: grid; gap: .25rem; }
+.nav-group + .nav-group {
+  margin-top: .75rem;
+  border-top: 1px solid var(--n-line-subtle);
+  padding-top: .75rem;
+}
+.nav-link {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--n-space-4);
-  min-height: 48px;
-  padding: 0 var(--n-content-gutter);
-  border-bottom: 1px solid var(--n-line-subtle);
-  background: rgba(14, 17, 24, 0.9);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-}
-
-.site-nav__group {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.site-nav__group::-webkit-scrollbar {
-  display: none;
-}
-
-.site-nav__link,
-.site-nav__account {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  gap: .75rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 12px;
   color: var(--n-text-muted);
-  font-size: var(--n-text-sm);
-  font-weight: var(--n-weight-medium);
-  white-space: nowrap;
-  transition: background var(--n-duration-fast) var(--n-ease), color var(--n-duration-fast) var(--n-ease), border-color var(--n-duration-fast) var(--n-ease);
+  font-size: var(--n-text-base);
+  border-radius: var(--n-radius-xs);
+  overflow-wrap: anywhere;
 }
-
-.site-nav__link.is-active {
+.site-nav:not(.expanded) .nav-link { justify-content: center; padding: 0; }
+.nav-link:hover { background: var(--n-surface-hover); color: var(--n-text); }
+.nav-link.current {
+  background: var(--n-surface-hover);
+  color: var(--n-accent);
+  font-weight: 600;
+  box-shadow: inset 3px 0 currentColor;
+}
+.bottom .nav-link.current { box-shadow: inset 0 3px currentColor; }
+@media (forced-colors: active) {
+  .nav-link.current { text-decoration: underline; border: 1px solid Highlight; }
+}
+.nav-link:focus-visible { outline: var(--n-focus-ring); outline-offset: -2px; }
+/* 抽屉锁滚动时保持滚动条占位，避免临界宽度反复切换导航。 */
+:global(html:has(.app--workspace)) { scrollbar-gutter: stable; }
+:global(html:has(#workspace-menu[open])) { overflow: hidden; }
+dialog {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  width: min(20rem, 92vw);
+  height: 100dvh;
+  max-height: none;
+  background: var(--n-bg);
   color: var(--n-text);
-  border-color: var(--n-accent-line);
-  background: var(--n-accent-soft);
+  overscroll-behavior: contain;
 }
-
-.site-nav__account {
-  flex: none;
-  color: var(--n-text-faint);
+dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.drawer-body {
+  min-height: 100%;
+  padding: var(--n-safe-top) 1rem calc(1rem + var(--n-safe-bottom)) max(1rem, var(--n-safe-left));
 }
-
-@media (hover: hover) {
-  .site-nav__link:hover,
-  .site-nav__account:hover {
-    color: var(--n-text);
-    background: var(--n-surface-hover);
-  }
+.drawer-heading {
+  position: sticky;
+  top: 0;
+  background: var(--n-bg);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 56px;
 }
-
-.site-mobile-nav {
-  display: none;
+.drawer-heading button { min-width: 44px; min-height: 44px; }
+.site-nav.bottom {
+  inset: auto 0 0;
+  width: auto;
+  height: var(--bottom-nav);
+  padding: 0 var(--n-safe-right) var(--n-safe-bottom) var(--n-safe-left);
+  border: 0;
+  box-shadow: inset 0 1px var(--n-line-subtle);
 }
-
-@media (max-width: 900px) {
-  .site-nav {
-    display: none;
-  }
-
-  .site-mobile-nav {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: calc(10px + var(--n-safe-bottom));
-    z-index: var(--n-z-header);
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 3px;
-    padding: 6px;
-    border: 1px solid var(--n-line-strong);
-    border-radius: 17px;
-    background: rgba(18, 22, 30, 0.94);
-    box-shadow: var(--n-shadow-lg);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-  }
-
-  .site-mobile-nav__link {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-height: 48px;
-    border-radius: 12px;
-    color: var(--n-text-faint);
-    font-size: 0.62rem;
-    font-weight: var(--n-weight-medium);
-  }
-
-  .site-mobile-nav__link.is-active {
-    color: var(--n-accent-strong);
-    background: var(--n-accent-soft);
-  }
-}
+.bottom .nav-group { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; height: 100%; }
+.bottom .nav-link { flex-direction: column; gap: .125rem; font-size: var(--n-text-xs); }
+.nav-link span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>

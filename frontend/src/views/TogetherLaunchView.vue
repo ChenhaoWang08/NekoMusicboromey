@@ -30,8 +30,11 @@ const shareUrl = (() => {
   }
 })()
 let copyTimer = null
+let launchTimer = null
 
 function openApp(force = true) {
+  if (launchTimer !== null) window.clearTimeout(launchTimer)
+  launchTimer = null
   if (!valid.value) return
   attempted.value = true
   tryOpenTogetherInApp(token.value, { force })
@@ -77,10 +80,11 @@ async function copyShareLink() {
 
 onMounted(() => {
   if (!valid.value || inAppBrowser) return
-  window.setTimeout(() => openApp(false), 120)
+  launchTimer = window.setTimeout(() => openApp(false), 120)
 })
 
 onBeforeUnmount(() => {
+  if (launchTimer !== null) window.clearTimeout(launchTimer)
   if (copyTimer) window.clearTimeout(copyTimer)
 })
 </script>

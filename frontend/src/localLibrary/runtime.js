@@ -8,6 +8,8 @@ import { LocalProfileController } from './controller.js'
 
 export const localLibraryState = shallowRef({ mode: 'pending', data: emptySnapshot(), busy: false, error: '', version: 0 })
 export const localLibraryIdentityVersion = shallowRef(0)
+export const remoteFavoritesVersion = shallowRef(0)
+export const remotePlaylistsVersion = shallowRef(0)
 let runtime = null
 let previousAuthToken
 let playbackScope = null
@@ -23,6 +25,10 @@ export function initLocalLibrary() {
     const base = baseUrl()
     runtime = new LocalProfileController({ serverKey: base, api: createLibraryApi(base), store: new LocalLibraryStore(),
       storage: localStorage, getToken: safeToken, hasAuthHint: authHint,
+      onRemoteSync: section => {
+        if (section === 'favorites') remoteFavoritesVersion.value++
+        if (section === 'playlists') remotePlaylistsVersion.value++
+      },
       onChange: state => { localLibraryState.value = state; observePlaybackScope(state) } })
     previousAuthToken = safeToken()
     // Bootstrap has already attempted the real authenticated user-info call. A missing
@@ -33,12 +39,24 @@ export function initLocalLibrary() {
     window.addEventListener('storage', event => {
       if (!event.key || event.key === 'userToken') handleIdentityEvent()
       else if (event.key === runtime.pointerKey) void runtime.refreshIdentity()
+      else if (event.key === runtime.revisionKey('downloads')) {
+        if (runtime.capture()) void runtime.refreshDownloads()
+        else if (runtime.state.mode === 'guest') void runtime.refreshIdentity()
+      }
       else if (event.key === runtime.revisionKey('favorites') || event.key === runtime.revisionKey('playlists')) {
         const section = event.key.endsWith(':favorites') ? 'favorites' : 'playlists'
         if (runtime.capture()) void runtime.sync(section)
       }
     })
     window.addEventListener('neko-user-info-changed', handleIdentityEvent)
+    // 后退缓存恢复时可能错过其他标签的退出或换号通知。
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) {
+        handleIdentityEvent()
+        if (runtime.capture()) void runtime.refreshIfStale()
+      }
+    })
+    window.addEventListener('online', () => { void runtime.refreshIfStale() })
     window.addEventListener('focus', () => { void runtime.refreshIfStale() })
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void runtime.refreshIfStale()

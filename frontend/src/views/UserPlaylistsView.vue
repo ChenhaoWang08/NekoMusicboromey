@@ -1,9 +1,10 @@
 <template>
-  <AmbientBackdrop />
-
   <PageShell width="default">
     <header class="head">
       <div>
+        <NButton variant="ghost" :to="{ name: 'local-library', query: { section: 'playlists' } }">
+          {{ $t('libraryUi.cloud') }} · {{ $t('libraryUi.device') }} →
+        </NButton>
         <h1 class="head__title">{{ $t('playlists.title') }}</h1>
         <p class="head__sub">{{ $t('playlists.sub') }}</p>
       </div>
@@ -12,6 +13,7 @@
       </div>
     </header>
 
+    <p v-if="preferredTarget" role="status">{{ $t('libraryUi.importHere') }} · {{ preferredTarget.name }}</p>
     <div class="imports" role="group" aria-labelledby="imports-label">
       <span id="imports-label" class="imports__label">
         <NIcon name="file-up" :size="16" />{{ $t('playlists.importFrom') }}
@@ -19,6 +21,7 @@
       <NButton
         v-for="source in importSources"
         :key="source"
+        :disabled="loading || (importing && importSource !== source)"
         variant="secondary"
         :aria-label="importTitle(source)"
         @click="openImportDialog(source)"
@@ -27,37 +30,16 @@
       </NButton>
     </div>
 
+    <NButton v-if="background && !showImport" variant="secondary" @click="showImport = true">
+      {{ importTitle(importSource) }} · {{ importSummary ? $t('playlists.lxmc.done') : importError || importPercent + '%' }}
+    </NButton>
     <UserPlaylistSkeleton v-if="loading" :count="8" />
-
-    <div v-else-if="playlists.length > 0" class="grid">
-      <NCard
-        v-for="playlist in playlists"
-        :key="playlist.id"
-        hoverable
-        pad="none"
-        class="pl"
-        tabindex="0"
-        role="link"
-        @click="goToPlaylistDetail(playlist.id)"
-        @keydown.enter.prevent="goToPlaylistDetail(playlist.id)"
-      >
-        <div class="pl__cover">
-          <img :src="getPlaylistCover(playlist)" :alt="playlist.name" loading="lazy" @error="handleCoverError($event)" />
-        </div>
-        <div class="pl__body">
-          <h2 class="pl__title">{{ playlist.name }}</h2>
-          <p class="pl__meta">
-            <NIcon name="music" :size="13" />
-            {{ $t('track.songCount', { count: playlist.musicCount }) }}
-          </p>
-          <p v-if="playlist.description" class="pl__desc">{{ playlist.description }}</p>
-        </div>
-        <div v-if="isPlaylistOwner(playlist.userId)" class="pl__actions" @click.stop>
-          <NButton size="sm" variant="secondary" icon="pencil" @click="showEditDialog(playlist)">{{ $t('playlists.edit') }}</NButton>
-          <NButton size="sm" variant="danger" icon="trash-2" @click="confirmDelete(playlist)">{{ $t('playlists.delete') }}</NButton>
-        </div>
-      </NCard>
-    </div>
+    <NCard v-else-if="failed" pad="lg" role="alert">
+      {{ $t('playlists.loadFailed') }}
+      <NButton @click="fetchPlaylists">{{ $t('common.retry') }}</NButton>
+    </NCard>
+    <PlaylistShelf v-else-if="playlists.length" :rows="playlists" :cover="getPlaylistCover"
+      :owner="isPlaylistOwner" @open="goToPlaylistDetail($event.id)" @edit="showEditDialog" @delete="confirmDelete" />
 
     <NCard v-else pad="lg" class="empty">
       <span class="empty__icon"><NIcon name="list-music" :size="26" /></span>
@@ -78,7 +60,7 @@
       </div>
       <template #footer>
         <NButton variant="ghost" @click="closeEditDialog">{{ $t('common.cancel') }}</NButton>
-        <NButton variant="primary" @click="handleEditPlaylist">{{ $t('playlists.save') }}</NButton>
+        <NButton variant="primary" :loading="writing" @click="handleEditPlaylist">{{ $t('playlists.save') }}</NButton>
       </template>
     </NModal>
 
@@ -88,7 +70,7 @@
       <p class="del-warn">{{ $t('playlists.deleteWarn') }}</p>
       <template #footer>
         <NButton variant="ghost" @click="closeDeleteConfirm">{{ $t('common.cancel') }}</NButton>
-        <NButton variant="danger" @click="handleDeletePlaylist">{{ $t('playlists.delete') }}</NButton>
+        <NButton variant="danger" :loading="writing" @click="handleDeletePlaylist">{{ $t('playlists.delete') }}</NButton>
       </template>
     </NModal>
 
@@ -165,6 +147,7 @@
             <NTag
               v-for="(count, source) in selectedSourceSummary.sources"
               :key="source"
+        :disabled="loading || (importing && importSource !== source)"
               size="sm"
               variant="default"
             >
@@ -184,7 +167,7 @@
               </span>
             </label>
             <label
-              v-if="playlists.length"
+              v-if="owned.length"
               class="lxmc-target"
               :class="{ 'lxmc-target--active': importForm.targetMode === 'existing' }"
             >
@@ -267,19 +250,21 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { openAuthDialog } from '@/composables/useAuthDialog'
 import { applyVipFromPlaylistsResponse } from '@/utils/userVip.js'
-import { getUser } from '@/utils/userStore.js'
-import { captureMutationSession, refreshPlaylistsAfterImport } from '@/localLibrary/runtime.js'
+import PlaylistShelf from '@/components/PlaylistShelf.vue'
+import { ownsPlaylist } from '@/utils/libraryPresentation.js'
+import { verifiedUser } from '@/utils/userStore.js'
+import { remotePlaylistsVersion, captureMutationSession, refreshPlaylistsAfterImport } from '@/localLibrary/runtime.js'
 import { avatarUrl } from '@/utils/userAvatar.js'
 import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard, NInput, NModal, NSelect, NSpinner, NTag } from '@/ui'
 import UserPlaylistSkeleton from '@/components/UserPlaylistSkeleton.vue'
-import { PageShell, AmbientBackdrop } from '@/layouts'
+import { PageShell } from '@/layouts'
 import { t } from '@/i18n'
 import { parsePlaylistSource, playlistSourceFields } from '@/utils/playlistImport.js'
 import { musicCoverUrl } from '@/utils/coverImage'
@@ -291,6 +276,21 @@ const route = useRoute()
 // 响应式数据
 const playlists = ref([])
 const loading = ref(true)
+const failed = ref(false)
+const background = ref(false)
+const sessionToken = localStorage.getItem('userToken')
+let mounted = true
+let revision = 0
+const currentSession = () => mounted && !!sessionToken && sessionToken === getToken() && !!verifiedUser()
+const isPlaylistOwner = row => ownsPlaylist(verifiedUser(), row)
+const owned = computed(() => playlists.value.filter(isPlaylistOwner))
+const preferredTarget = computed(() => owned.value.find(row => String(row.id) === route.query.target))
+onBeforeUnmount(() => {
+  mounted = false
+  importAbortController?.abort()
+  importAbortController = null
+})
+const writing = ref(false)
 const showEdit = ref(false)
 const showDeleteConfirm = ref(false)
 const currentPlaylist = ref(null)
@@ -355,7 +355,7 @@ const sourcePlaylistOptions = computed(() => {
 })
 
 const targetPlaylistOptions = computed(() =>
-  playlists.value.map((playlist) => ({
+  owned.value.map((playlist) => ({
     value: String(playlist.id),
     label: playlist.name,
     description: t('track.songCount', { count: playlist.musicCount || 0 }),
@@ -389,19 +389,10 @@ const canStartImport = computed(() => {
   if (parsingFile.value || importing.value || importSummary.value) return false
   if (isLxmc.value ? !importFile.value || !selectedSourceSummary.value : !sourceValue.value) return false
   if (importForm.value.targetMode === 'existing') {
-    return !!importForm.value.targetPlaylistId
+    return owned.value.some(row => String(row.id) === importForm.value.targetPlaylistId)
   }
   return !!importForm.value.targetPlaylistName.trim()
 })
-
-// 获取当前用户信息
-const getCurrentUser = () => getUser()
-
-// 检查是否是歌单所有者
-const isPlaylistOwner = (playlistUserId) => {
-  const currentUser = getCurrentUser()
-  return currentUser && currentUser.id === playlistUserId
-}
 
 // 获取Token
 const getToken = () => {
@@ -410,6 +401,9 @@ const getToken = () => {
 
 // 获取歌单列表
 const fetchPlaylists = async () => {
+  if (!currentSession()) return
+  const request = ++revision
+  failed.value = false
   loading.value = true
   try {
     const token = getToken()
@@ -421,27 +415,35 @@ const fetchPlaylists = async () => {
     })
     
     const data = await response.json()
-    if (data.success) {
-      playlists.value = data.playlists || []
+    if (!currentSession() || request !== revision) return
+    if (response.ok && data.success && Array.isArray(data.playlists)) {
+      playlists.value = data.playlists
       applyVipFromPlaylistsResponse(data)
 
       // 为每个有音乐的歌单异步获取第一首音乐的封面
       playlists.value.forEach(playlist => {
-        if (playlist.musicCount > 0) {
-          fetchPlaylistFirstMusicCover(playlist.id)
+        if (playlist.musicCount > 0 && !playlist.firstMusicCover) {
+          fetchPlaylistFirstMusicCover(playlist, request)
         }
       })
       
     } else {
+      failed.value = true
       toast.error(data.message || t('playlists.loadFailed'))
     }
   } catch (error) {
+    if (!currentSession() || request !== revision) return
+    failed.value = true
     console.error('获取歌单列表失败:', error)
     toast.error(t('playlists.loadFailed'))
   } finally {
-    loading.value = false
+    if (request === revision) loading.value = false
   }
 }
+
+watch(remotePlaylistsVersion, () => {
+  if (currentSession()) void fetchPlaylists()
+})
 
 // 跳转到创建歌单页面
 const goToCreatePlaylist = () => {
@@ -473,6 +475,9 @@ const closeEditDialog = () => {
 
 // 处理编辑歌单
 const handleEditPlaylist = async () => {
+  if (writing.value || !currentSession() || !isPlaylistOwner(currentPlaylist.value) || currentPlaylist.value.id !== editForm.value.id) return
+  const target = editForm.value
+  writing.value = true
   try {
     const token = getToken()
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/playlist/update`, {
@@ -489,16 +494,20 @@ const handleEditPlaylist = async () => {
     })
     
     const data = await response.json()
-    if (data.success) {
+    if (!currentSession()) return
+    if (response.ok && data.success === true) {
       toast.success(t('playlists.updateSuccess'))
-      closeEditDialog()
+      if (editForm.value === target) closeEditDialog()
       await fetchPlaylists()
     } else {
       toast.error(data.message || t('playlists.updateFailed'))
     }
   } catch (error) {
+    if (!currentSession()) return
     console.error('歌单更新失败:', error)
     toast.error(t('playlists.updateFailed'))
+  } finally {
+    writing.value = false
   }
 }
 
@@ -516,6 +525,9 @@ const closeDeleteConfirm = () => {
 
 // 处理删除歌单
 const handleDeletePlaylist = async () => {
+  if (writing.value || !currentSession() || !isPlaylistOwner(playlistToDelete.value)) return
+  const target = playlistToDelete.value
+  writing.value = true
   try {
     const token = getToken()
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/playlist/delete`, {
@@ -530,37 +542,39 @@ const handleDeletePlaylist = async () => {
     })
     
     const data = await response.json()
-    if (data.success) {
+    if (!currentSession()) return
+    if (response.ok && data.success === true) {
       toast.success(t('playlists.deleteSuccess'))
-      closeDeleteConfirm()
+      if (playlistToDelete.value === target) closeDeleteConfirm()
       await fetchPlaylists()
     } else {
       toast.error(data.message || t('playlists.deleteFailed'))
     }
   } catch (error) {
+    if (!currentSession()) return
     console.error('歌单删除失败:', error)
     toast.error(t('playlists.deleteFailed'))
+  } finally {
+    writing.value = false
   }
 }
 
 // 获取歌单封面
 const getPlaylistCover = (playlist) => {
-  if (playlist.firstMusicId && playlist.firstMusicCover) {
+  if (playlist.firstMusicId || playlist.firstMusicCover) {
     return musicCoverUrl({
       id: playlist.firstMusicId,
       coverPath: playlist.firstMusicCover,
     })
   }
-  if (playlist.musicCount > 0) {
-    fetchPlaylistFirstMusicCover(playlist.id)
-  }
-  const u = getCurrentUser()
+  const u = verifiedUser()
   const userId = u ? u.id : 'default'
   return avatarUrl(userId)
 }
 
 // 异步获取歌单第一首音乐的封面
-const fetchPlaylistFirstMusicCover = async (playlistId) => {
+const fetchPlaylistFirstMusicCover = async (row, request) => {
+  const playlistId = row.id
   try {
     const token = getToken()
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/playlist/music/${playlistId}`, {
@@ -573,7 +587,8 @@ const fetchPlaylistFirstMusicCover = async (playlistId) => {
     const data = await response.json()
     if (data.success && data.musicList && data.musicList.length > 0) {
       const firstMusic = data.musicList[0]
-      const playlist = playlists.value.find(p => p.id === playlistId)
+      if (!currentSession() || request !== revision) return
+      const playlist = row
       if (playlist) {
         playlist.firstMusicId = firstMusic.id
         playlist.firstMusicCover = firstMusic.coverPath
@@ -582,32 +597,6 @@ const fetchPlaylistFirstMusicCover = async (playlistId) => {
   } catch (error) {
     console.error('获取歌单第一首音乐封面失败:', error)
   }
-}
-
-// 处理封面加载错误
-const handleCoverError = (event) => {
-  const u = getCurrentUser()
-  const userId = u ? u.id : 'default'
-  event.target.src = avatarUrl(userId)
-}
-
-// 格式化时间
-const formatTime = (timeStr) => {
-  if (!timeStr) return ''
-  const date = new Date(timeStr)
-  const now = new Date()
-  const diff = now - date
-  
-  const minutes = Math.floor(diff / 60000)
-  const hours = Math.floor(diff / 3600000)
-  const days = Math.floor(diff / 86400000)
-  
-  if (minutes < 1) return t('time.justNow')
-  if (minutes < 60) return t('time.minutesAgo', { count: minutes })
-  if (hours < 24) return t('time.hoursAgo', { count: hours })
-  if (days < 7) return t('time.daysAgo', { count: days })
-  
-  return date.toLocaleDateString('zh-CN')
 }
 
 function emptyImportProgress() {
@@ -629,6 +618,7 @@ function resetImportResult() {
 }
 
 function resetImportFlow() {
+  background.value = false
   importAbortController?.abort()
   importAbortController = null
   sourceInput.value = ''
@@ -650,18 +640,27 @@ function resetImportFlow() {
 }
 
 function openImportDialog(source) {
-  if (!getToken()) {
+  if (importing.value) {
+    showImport.value = true
+    return
+  }
+  if (!currentSession()) {
     openAuthDialog('login')
     return
   }
   importSource.value = source
   resetImportFlow()
+  if (preferredTarget.value) {
+    importForm.value.targetMode = 'existing'
+    importForm.value.targetPlaylistId = String(preferredTarget.value.id)
+  }
   showImport.value = true
 }
 
 function closeImportDialog() {
   showImport.value = false
-  resetImportFlow()
+  if (importing.value) background.value = true
+  else resetImportFlow()
 }
 
 const selectImportFile = () => {
@@ -682,6 +681,7 @@ const handleImportDrop = (event) => {
 }
 
 const inspectImportFile = async (file) => {
+  if (!currentSession()) return
   if (!file.name.toLowerCase().endsWith('.lxmc')) {
     toast.error(t('playlists.lxmc.invalidExtension'))
     return
@@ -689,6 +689,7 @@ const inspectImportFile = async (file) => {
   importAbortController?.abort()
   const controller = new AbortController()
   importAbortController = controller
+  const active = () => currentSession() && importAbortController === controller && !controller.signal.aborted
   importFile.value = file
   lxmcPlaylists.value = []
   resetImportResult()
@@ -704,6 +705,7 @@ const inspectImportFile = async (file) => {
       signal: controller.signal
     })
     const data = await response.json().catch(() => ({}))
+    if (!active()) return
     if (response.status === 401) {
       closeImportDialog()
       openAuthDialog('login')
@@ -719,11 +721,11 @@ const inspectImportFile = async (file) => {
       return
     }
     importForm.value.playlistId = lxmcPlaylists.value[0].id
-    importForm.value.targetMode = playlists.value.length ? 'existing' : 'new'
-    importForm.value.targetPlaylistId = playlists.value.length ? String(playlists.value[0].id) : ''
+    importForm.value.targetMode = owned.value.length ? 'existing' : 'new'
+    importForm.value.targetPlaylistId = String(preferredTarget.value?.id ?? owned.value[0]?.id ?? '')
     importForm.value.targetPlaylistName = sourcePlaylistName(lxmcPlaylists.value[0])
   } catch (error) {
-    if (error.name === 'AbortError') return
+    if (!active() || error.name === 'AbortError') return
     console.error('落雪歌单解析失败:', error)
     importError.value = error.message || t('playlists.lxmc.parseFailed')
   } finally {
@@ -762,7 +764,7 @@ function statusLabel(status) {
 }
 
 const startImport = async () => {
-  if (!canStartImport.value) return
+  if (!currentSession() || !canStartImport.value) return
 
   const localImportSession = captureMutationSession()
   resetImportResult()
@@ -773,6 +775,7 @@ const startImport = async () => {
   }
   const controller = new AbortController()
   importAbortController = controller
+  const active = () => currentSession() && importAbortController === controller && !controller.signal.aborted
 
   try {
     const formData = isLxmc.value ? new FormData() : new URLSearchParams()
@@ -797,7 +800,9 @@ const startImport = async () => {
     const contentType = response.headers.get('Content-Type') || ''
     if (!response.ok || !contentType.includes('text/event-stream')) {
       const data = await response.json().catch(() => ({}))
+      if (!active()) return
       if (response.status === 401) {
+        importing.value = false
         closeImportDialog()
         openAuthDialog('login')
         return
@@ -808,21 +813,25 @@ const startImport = async () => {
       throw new Error(t('playlists.lxmc.failed'))
     }
 
-    await consumeSseStream(response.body, handleImportEvent)
+    await consumeSseStream(response.body, (event, data) => {
+      if (active()) handleImportEvent(event, data)
+    })
+    if (!active()) return
     if (!importSummary.value && !importError.value) {
       throw new Error(t('playlists.lxmc.connectionClosed'))
     }
   } catch (error) {
-    if (error.name === 'AbortError') return
+    if (!active() || error.name === 'AbortError') return
     console.error('歌单导入失败:', error)
     importError.value = error.message || t('playlists.lxmc.failed')
     toast.error(importError.value)
   } finally {
+    const refresh = active() && !!importSummary.value
     if (importAbortController === controller) {
       importAbortController = null
       importing.value = false
     }
-    if (importSummary.value) {
+    if (refresh) {
       void refreshPlaylistsAfterImport(localImportSession)
       await fetchPlaylists()
     }
@@ -855,10 +864,17 @@ const handleImportEvent = (event, data) => {
     return
   }
   if (event === 'done') {
+    // 只有服务端汇总自洽才允许刷新资料库，空回执不能算作成功。
+    if (![data.total, data.imported, data.existed, data.failed].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        data.imported + data.existed + data.failed !== data.total) {
+      importError.value = t('playlists.lxmc.failed')
+      toast.error(importError.value)
+      return
+    }
     importProgress.value = {
       ...importProgress.value,
-      total: Number(data.total) || importProgress.value.total,
-      finished: Number(data.total) || importProgress.value.finished,
+      total: data.total,
+      finished: data.total,
       imported: Number(data.imported) || 0,
       existed: Number(data.existed) || 0,
       failed: Number(data.failed) || 0
@@ -877,19 +893,26 @@ async function consumeSseStream(stream, onEvent) {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  while (true) {
-    const { done, value } = await reader.read()
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
-    buffer = buffer.replace(/\r\n?/g, '\n')
-    let boundary
-    while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-      const block = buffer.slice(0, boundary)
-      buffer = buffer.slice(boundary + 2)
-      emitSseBlock(block, onEvent)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+      // 分片可能刚好停在 CR 与 LF 之间，暂存末尾的 CR，避免误切事件。
+      buffer = buffer.replace(/\r\n|\r(?=.)/g, '\n')
+      if (done) buffer = buffer.replace(/\r$/, '\n')
+      let boundary
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, boundary)
+        buffer = buffer.slice(boundary + 2)
+        if (emitSseBlock(block, onEvent)) return
+      }
+      if (done) break
     }
-    if (done) break
+    if (buffer.trim()) emitSseBlock(buffer, onEvent)
+  } finally {
+    reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
-  if (buffer.trim()) emitSseBlock(buffer, onEvent)
 }
 
 function emitSseBlock(block, onEvent) {
@@ -905,12 +928,14 @@ function emitSseBlock(block, onEvent) {
     if (field === 'data') dataLines.push(value)
   }
   if (!dataLines.length) return
-  const raw = dataLines.join('\n')
+  let data
   try {
-    onEvent(event, JSON.parse(raw))
-  } catch (error) {
-    console.error('歌单进度事件解析失败:', raw, error)
+    data = JSON.parse(dataLines.join('\n'))
+  } catch {
+    throw new Error(t('playlists.lxmc.failed'))
   }
+  onEvent(event, data)
+  return event === 'done' || event === 'error'
 }
 
 onMounted(async () => {
@@ -920,6 +945,13 @@ onMounted(async () => {
     return
   }
   await fetchPlaylists()
+  if (!currentSession()) return
+  const edit = owned.value.find(row => String(row.id) === route.query.edit)
+  if (edit) {
+    showEditDialog(edit)
+    router.replace({ path: '/playlists' })
+    return
+  }
   if (!importSources.includes(source)) return
   router.replace({ path: '/playlists' })
   openImportDialog(source)
@@ -976,84 +1008,6 @@ onMounted(async () => {
 .imports :deep(.n-btn) {
   padding-inline: var(--n-space-3);
   font-size: var(--n-text-sm);
-}
-
-/* ==================== 卡片网格 ==================== */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--n-space-5);
-}
-
-.pl {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  cursor: pointer;
-  outline-offset: 3px;
-}
-
-.pl__cover {
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background: var(--n-surface-soft);
-  border-bottom: 1px solid var(--n-line-subtle);
-}
-
-.pl__cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform var(--n-duration-slow) var(--n-ease);
-}
-
-@media (hover: hover) {
-  .pl:hover .pl__cover img {
-    transform: scale(1.05);
-  }
-}
-
-.pl__body {
-  flex: 1;
-  padding: var(--n-space-4);
-}
-
-.pl__title {
-  margin: 0 0 var(--n-space-1);
-  font-size: var(--n-text-md);
-  font-weight: var(--n-weight-semibold);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pl__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  color: var(--n-text-faint);
-  font-size: var(--n-text-xs);
-}
-
-.pl__desc {
-  margin: var(--n-space-2) 0 0;
-  color: var(--n-text-muted);
-  font-size: var(--n-text-sm);
-  line-height: var(--n-leading-normal);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.pl__actions {
-  display: flex;
-  gap: var(--n-space-2);
-  padding: var(--n-space-3) var(--n-space-4);
-  border-top: 1px solid var(--n-line-subtle);
 }
 
 /* ==================== 空状态 ==================== */

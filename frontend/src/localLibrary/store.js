@@ -147,6 +147,13 @@ export class LocalLibraryStore {
       return safe
     })
   }
+  async readDownloads(scope, { guard, signal } = {}) {
+    return this.transaction(['downloads'], 'readonly', guard, signal, async (tx, check) => {
+      const row = await request(tx.objectStore('downloads').get(scopeKey(scope)))
+      check()
+      return row ? boundedArray(row.items, MAX_DOWNLOADS).map(sanitizeDownload) : []
+    })
+  }
   async replace(scope, section, items, { startedAt, guard, signal } = {}) {
     if (!['favorites', 'playlists'].includes(section)) throw new TypeError('Unknown section')
     if (!Number.isSafeInteger(startedAt) || startedAt <= 0) throw new TypeError('Invalid revision')

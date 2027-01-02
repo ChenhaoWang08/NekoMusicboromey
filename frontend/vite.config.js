@@ -19,9 +19,9 @@ const DEFAULT_DEV_PROXY_TARGET = 'http://localhost:65535'
  *
  * 这里在构建收尾（closeBundle，此时 public 已拷贝、产物已写入）：
  *   - 用扫描到的 /assets/* 替换 `/* __PRECACHE_MANIFEST__ *\/ []`；
- *   - 用资源清单的短哈希替换 `/* __CACHE_VERSION__ *\/ 'v1'`，
- *     使每次产物变化都得到新的缓存名，activate 时自动清掉上一版。
- * 找不到占位符时只告警、不阻断构建。
+ *   - 用入口、资源清单及缓存脚本的联合摘要替换 `/* __CACHE_VERSION__ *\/ 'v1'`，
+ *     使每次产物变化都得到新的缓存名，旧标签可继续读取上一版分块。
+ * 缺少注入点时阻止发布不完整的离线包。
  */
 function pwaPrecachePlugin() {
   let outDir = ''
@@ -34,7 +34,7 @@ function pwaPrecachePlugin() {
     closeBundle() {
       try {
         const swPath = path.join(outDir, 'sw.js')
-        if (!fs.existsSync(swPath)) return
+        if (!fs.existsSync(swPath)) throw new Error('缺少 sw.js')
 
         const assetsDir = path.join(outDir, 'assets')
         const files = []
@@ -42,31 +42,28 @@ function pwaPrecachePlugin() {
           for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const rel = path.posix.join(base, entry.name)
             if (entry.isDirectory()) walk(path.join(dir, entry.name), rel)
-            else files.push(`/assets/${rel}`)
+            // 透明雨景只在实际播放时请求，避免安装应用时预下载视频。
+            else if (!/^webm\/rain-r19-[^/]+\.webm$/.test(rel)) files.push(`/assets/${rel}`)
           }
         }
         if (fs.existsSync(assetsDir)) walk(assetsDir)
         files.sort()
 
-        const version = files.length
-          ? crypto.createHash('sha1').update(files.join('\n')).digest('hex').slice(0, 8)
-          : `t${Date.now()}`
-
         let sw = fs.readFileSync(swPath, 'utf8')
-        const manifestMarker = '/* __PRECACHE_MANIFEST__ */ []'
-        const versionMarker = "/* __CACHE_VERSION__ */ 'v1'"
-        if (!sw.includes(manifestMarker)) {
-          console.warn('[pwa] sw.js 未找到预缓存占位符，跳过注入')
-        } else {
-          sw = sw.replace(manifestMarker, JSON.stringify(files))
+        const shell = crypto.createHash('sha256').update(fs.readFileSync(path.join(outDir, 'index.html'))).digest('hex')
+        const version = crypto.createHash('sha256').update(sw).update(shell).update(files.join('\n')).digest('hex').slice(0, 16)
+        for (const [marker, value] of [
+          ['/* __PRECACHE_MANIFEST__ */ []', files],
+          ["/* __CACHE_VERSION__ */ 'v1'", version],
+          ["/* __SHELL_SHA256__ */ ''", shell],
+        ]) {
+          if (!sw.includes(marker)) throw new Error('缺少预缓存占位符 ' + marker)
+          sw = sw.replace(marker, () => JSON.stringify(value))
         }
-        sw = sw.includes(versionMarker)
-          ? sw.replace(versionMarker, `'${version}'`)
-          : sw
         fs.writeFileSync(swPath, sw)
         console.log(`[pwa] 预缓存 ${files.length} 个资源，缓存版本 ${version}`)
       } catch (error) {
-        console.warn('[pwa] 注入预缓存清单失败（不影响构建）', error)
+        throw new Error('[pwa] 注入预缓存清单失败', { cause: error })
       }
     },
   }

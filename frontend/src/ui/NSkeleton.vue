@@ -84,7 +84,12 @@ const style = computed(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+html[data-tide-static] .n-skeleton::after {
+  animation: none;
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .n-skeleton::after {
     animation: none;
   }

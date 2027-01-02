@@ -10,20 +10,18 @@
  *
  * 「已登录才可见」由路由守卫与页面自身共同兜底；未登录时弹登录面板。
  */
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import NIcon from '@/icons/NIcon.vue'
 import { NButton, NCard, NSkeleton } from '@/ui'
 import { PageShell, AmbientBackdrop } from '@/layouts'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/i18n'
-import { openAuthDialog } from '@/composables/useAuthDialog'
 import {
   fetchNotifications,
   markNotificationsRead,
   NOTIFICATION_SYNC_EVENT,
   subscribeNotifications,
-  syncNotificationStream,
 } from '@/api/notifications.js'
 
 const PAGE_SIZE = 20
@@ -36,6 +34,13 @@ const unread = ref(0)
 const hasMore = ref(false)
 const loading = ref(true)
 const loadingMore = ref(false)
+const failed = ref(false)
+// 账号页由外壳按已验证身份挂载。旧请求与订阅回调不得写入下一账号。
+const owner = token()
+let disposed = false
+function current() {
+  return !disposed && owner && owner === token()
+}
 let notificationSubscription = null
 
 const isEmpty = computed(() => !loading.value && items.value.length === 0)
@@ -52,21 +57,19 @@ function syncBadge(count) {
 
 /** 首屏：拉最新一页，顺带把未读数刷新掉 */
 async function loadFirstPage() {
-  if (!token()) {
-    loading.value = false
-    openAuthDialog('login')
-    return
-  }
+  if (!current()) return
+  failed.value = false
   loading.value = true
   try {
     const data = await fetchNotifications({ limit: PAGE_SIZE })
+    if (!current()) return
     items.value = data.items || []
     unread.value = data.unread || 0
     hasMore.value = Boolean(data.hasMore)
     syncBadge(unread.value)
   } catch (error) {
-    console.error('获取站内消息失败:', error)
-    toast.error(t('notifications.loadFailed'))
+    if (!current()) return
+    failed.value = true
   } finally {
     loading.value = false
   }
@@ -74,17 +77,20 @@ async function loadFirstPage() {
 
 /** 翻更早的历史：以当前最旧一条的 id 作为 before */
 async function loadMore() {
+  if (!current()) return
   if (loadingMore.value || !items.value.length) return
   loadingMore.value = true
   try {
     const oldestId = items.value[items.value.length - 1].id
     const data = await fetchNotifications({ before: oldestId, limit: PAGE_SIZE })
+    if (!current()) return
     const incoming = data.items || []
     const known = new Set(items.value.map((item) => item.id))
     items.value = items.value.concat(incoming.filter((item) => !known.has(item.id)))
     unread.value = data.unread || 0
     hasMore.value = Boolean(data.hasMore)
   } catch (error) {
+    if (!current()) return
     console.error('加载更多站内消息失败:', error)
     toast.error(t('notifications.loadMoreFailed'))
   } finally {
@@ -93,43 +99,51 @@ async function loadMore() {
 }
 
 async function markAllRead() {
+  if (!current()) return
   if (unread.value === 0) return
   try {
     const data = await markNotificationsRead([])
+    if (!current()) return
     unread.value = data.unread ?? 0
     items.value = items.value.map((item) => ({ ...item, read: true }))
     syncBadge(unread.value)
   } catch (error) {
+    if (!current()) return
     console.error('标记已读失败:', error)
     toast.error(t('notifications.actionFailed'))
   }
 }
 
 async function openItem(item) {
+  if (!current()) return
   if (!item.read) {
     try {
       const data = await markNotificationsRead([item.id])
+      if (!current()) return
       unread.value = data.unread ?? unread.value
       item.read = true
       syncBadge(unread.value)
     } catch (error) {
+      if (!current()) return
       // 标记失败不拦跳转：消息仍然是已送达的，下次进页面还会补拉
       console.error('标记单条已读失败:', error)
     }
   }
-  if (item.link) router.push(item.link)
+  if (current() && item.link) router.push(item.link)
 }
 
 // ── 实时推送：连上校准未读，之后新消息直接插到最前 ──────────────
 
 /** 连上（含自动重连）时校准未读数；若服务端游标更新则补拉断线期间漏掉的消息。 */
 async function handleStreamReady(data) {
+  if (!current()) return
   if (typeof data.unread === 'number') unread.value = data.unread
   if (items.value.length && data.latestId > newestId.value) await pullNewer()
 }
 
 /** 新消息：插入列表并更新红点，不再请求列表接口。 */
 function handleStreamMessage(item) {
+  if (!current()) return
   if (items.value.some((existing) => existing.id === item.id)) return
   items.value = [item, ...items.value]
   if (!item.read) unread.value += 1
@@ -138,15 +152,18 @@ function handleStreamMessage(item) {
 
 /** 以本地最新 id 为游标补拉断线期间漏掉的消息。 */
 async function pullNewer() {
+  if (!current()) return
   if (!token() || !items.value.length) return
   try {
     const data = await fetchNotifications({ since: newestId.value, limit: PAGE_SIZE })
+    if (!current()) return
     const incoming = data.items || []
     const known = new Set(items.value.map((item) => item.id))
     const fresh = incoming.filter((item) => !known.has(item.id))
     if (fresh.length) items.value = fresh.concat(items.value)
     unread.value = data.unread ?? unread.value
   } catch (error) {
+    if (!current()) return
     console.error('补拉站内消息失败:', error)
   }
 }
@@ -163,24 +180,12 @@ onMounted(() => {
     onReady: handleStreamReady,
     onMessage: handleStreamMessage,
   })
-  window.addEventListener('storage', handleStorageChange)
 })
 
-onUnmounted(() => {
-  window.removeEventListener('storage', handleStorageChange)
-  if (notificationSubscription) notificationSubscription.close()
+onBeforeUnmount(() => {
+  disposed = true
+  notificationSubscription?.close()
 })
-
-function handleStorageChange(event) {
-  if (event.key !== 'userToken') return
-  syncNotificationStream()
-  if (token()) loadFirstPage()
-  else {
-    items.value = []
-    unread.value = 0
-    syncBadge(0)
-  }
-}
 </script>
 
 <template>
@@ -215,6 +220,10 @@ function handleStorageChange(event) {
       </div>
     </div>
 
+    <NCard v-else-if="failed" pad="lg" class="notice__empty" role="alert">
+      <p>{{ $t('notifications.loadFailed') }}</p>
+      <NButton icon="refresh" @click="loadFirstPage">{{ $t('common.retry') }}</NButton>
+    </NCard>
     <NCard v-else-if="isEmpty" pad="lg" class="notice__empty">
       <NIcon name="inbox" :size="26" />
       <p>{{ $t('notifications.empty') }}</p>

@@ -3,11 +3,13 @@
     <!-- 顶部细进度条：贴住播放条上沿，可点击/拖动跳转 -->
     <div v-if="currentMusic" class="gp-seek">
       <div class="gp-seek__track" aria-hidden="true">
+        <div class="gp-seek__buffer" :style="{ width: bufferedPercent + '%' }" />
         <div class="gp-seek__fill" :style="{ width: progressPercent + '%' }" />
       </div>
       <input
         type="range"
         class="gp-seek__input"
+        :disabled="!canSeek"
         :value="progress"
         :max="duration || 0"
         min="0"
@@ -31,6 +33,7 @@
           <span class="gp-track__cover">
             <img
               v-if="currentMusic"
+              :key="getCoverUrl(currentMusic)"
               :src="getCoverUrl(currentMusic)"
               :alt="currentMusic.title"
               class="gp-track__img"
@@ -67,7 +70,7 @@
           type="button"
           class="gp-icon gp-track__fav"
           :class="{ 'is-on': isFavorite }"
-          :disabled="!currentMusic"
+          :disabled="!currentMusic || favoriteBusy"
           :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
           :aria-pressed="isFavorite"
           @click="toggleFavorite"
@@ -83,7 +86,16 @@
       <div class="gp-controls">
         <button
           type="button"
-          class="gp-icon gp-icon--lg"
+          class="gp-icon gp-icon--lg gp-mode"
+          :title="getPlaybackModeTitle()"
+          :aria-label="getPlaybackModeTitle()"
+          @click="togglePlaybackMode"
+        >
+          <NIcon :name="modeIcon" :size="18" />
+        </button>
+        <button
+          type="button"
+          class="gp-icon gp-icon--lg gp-prev"
           :title="$t('player.prev')"
           :aria-label="$t('player.prev')"
           :disabled="!currentMusic"
@@ -97,7 +109,7 @@
           class="gp-play"
           :disabled="!currentMusic"
           :aria-label="isPlaying && currentMusic ? $t('track.pause') : $t('track.play')"
-          :aria-pressed="isPlaying && currentMusic"
+          :aria-pressed="!!(isPlaying && currentMusic)"
           @click="togglePlayPause"
         >
           <NIcon :name="isPlaying && currentMusic ? 'pause' : 'play'" :size="21" />
@@ -115,12 +127,16 @@
         </button>
       </div>
 
-      <!-- 右：时间 + 此刻（歌词优先，否则频谱）+ 播放列表
-           对齐 ArchoeraMusic 的 _buildRightSection / _BarInfoArea：
-           固定宽度列，时间在上，下方 120×12 一块「有歌词显示歌词，
-           没歌词显示迷你频谱」。两块都是确定宽度，不会挤压同排控件。 -->
       <div class="gp-right">
-        <div class="gp-now">
+        <div class="gp-volume">
+          <button type="button" class="gp-icon" :aria-label="$t('player.volume')" :aria-pressed="volume === 0" @click="toggleMute">
+            <NIcon :name="volume === 0 ? 'volume-x' : volume < .5 ? 'volume-1' : 'volume-2'" :size="18" />
+          </button>
+          <input v-model.number="volume" type="range" min="0" max="1" step="0.01" :aria-label="$t('player.volume')" />
+        </div>
+        <button class="gp-icon gp-expand" type="button" :disabled="!currentMusic"
+          :aria-label="$t('player.dialogAria')" @click="goToDetails"><NIcon name="maximize" :size="17" /></button>
+        <div class="gp-now" v-if="!inDetail">
           <span class="gp-now__time">
             <b>{{ formatTime(currentTime) }}</b>
             <i>/</i>{{ formatTime(duration) }}
@@ -132,13 +148,6 @@
               :text="barLyric.display"
               :playing="isPlaying"
               :title="barLyric.full"
-            />
-            <SpectrumCanvas
-              v-else-if="currentMusic"
-              class="gp-now__spectrum"
-              :bars="22"
-              :height="12"
-              :active="isPlaying"
             />
           </div>
         </div>
@@ -156,21 +165,14 @@
           <NIcon name="sliders" :size="18" />
         </button>
 
-        <button
-          type="button"
-          class="gp-icon gp-icon--lg gp-mode"
-          :title="getPlaybackModeTitle()"
-          :aria-label="getPlaybackModeTitle()"
-          @click="togglePlaybackMode"
-        >
-          <NIcon :name="modeIcon" :size="18" />
-        </button>
+
 
         <button
           type="button"
           class="gp-icon gp-icon--lg"
           :title="$t('player.playlist')"
           :aria-label="$t('player.playlist')"
+          ref="queueButton" :aria-expanded="showPlaylist"
           @click="togglePlaylist"
         >
           <NIcon name="list-music" :size="20" />
@@ -182,17 +184,22 @@
     <audio
       v-if="currentMusic"
       ref="audioPlayer"
-      :src="audioSrc"
+      :src="audioSrc || undefined"
+      @playing="syncActualPlayback"
+      @pause="syncActualPlayback"
       crossorigin="anonymous"
       @ended="onAudioEnded"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMetadata"
+      @emptied="updateSeekable" @progress="updateSeekable" @canplay="updateSeekable"
       @error="onAudioError"
     />
     <audio
       v-if="currentMusic"
       ref="stemAccompanimentPlayer"
-      :src="stemAccompanimentSrc"
+      :src="stemAccompanimentSrc || undefined"
+      @error="onStemError"
+      @loadedmetadata="syncStemAccompaniment"
       crossorigin="anonymous"
       preload="auto"
       aria-hidden="true"
@@ -200,7 +207,7 @@
 
     <!-- 播放列表弹层 -->
     <Transition name="gp-pop">
-      <div v-if="showPlaylist" class="gp-pop">
+      <div v-if="showPlaylist && !inDetail" ref="queuePanel" class="gp-pop gp-queue" role="dialog" :aria-label="$t('player.playlist')">
         <header class="gp-pop__head">
           <h3 class="gp-pop__title">
             {{ $t('player.playlist') }}
@@ -226,32 +233,7 @@
           </div>
         </header>
 
-        <div class="gp-pop__list">
-          <p v-if="playlist.length === 0" class="gp-pop__empty">
-            {{ $t('player.playlistEmpty') }}
-          </p>
-          <button
-            v-for="(item, index) in playlist"
-            :key="item.id"
-            type="button"
-            class="gp-pop__item"
-            :class="{ 'is-current': currentMusic && item.id === currentMusic.id }"
-            @click="playFromPlaylist(index)"
-          >
-            <span class="gp-pop__idx">
-              <NIcon
-                v-if="currentMusic && item.id === currentMusic.id"
-                name="volume-2"
-                :size="15"
-              />
-              <template v-else>{{ index + 1 }}</template>
-            </span>
-            <span class="gp-pop__info">
-              <span class="gp-pop__name">{{ item.title }}</span>
-              <span class="gp-pop__artist">{{ item.artist }}</span>
-            </span>
-          </button>
-        </div>
+        <PlayerQueue :tracks="playlist" :current-id="currentMusic?.id" @select="playFromPlaylist" />
       </div>
     </Transition>
 
@@ -330,6 +312,9 @@
 
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import PlayerQueue from './PlayerQueue.vue'
+import { fallbackCover } from '@/utils/coverFallback.js'
+import { playerGain, cycleFocus, isPlaybackShortcut } from '@/utils/playerControls.js'
 import { useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { resolveMediaUrl } from '@/utils/mediaUrl.js'
@@ -337,7 +322,6 @@ import { requestStemSeparation } from '@/api/stemSeparation.js'
 import { useToast } from 'vue-toastification'
 import { attachAudioElement, unlockAudioAnalyser } from '@/composables/useAudioAnalyser'
 import { clearUrlHash } from '@/utils/routerHistory'
-import SpectrumCanvas from '@/components/SpectrumCanvas.vue'
 import MiniLyric from '@/components/MiniLyric.vue'
 import { fetchComments } from '@/api/comments'
 import { t } from '@/i18n'
@@ -353,6 +337,7 @@ defineProps({
   }
 })
 
+import { previewSite, previewOffline } from '@/composables/usePreviewConnection.js'
 const toast = useToast()
 
 const router = useRouter()
@@ -378,8 +363,9 @@ const savedStemSettings = (() => {
     return {}
   }
 })()
-const instrumental = computed(() => currentMusic.value?.language?.trim() === '纯音乐')
-const stemEnabled = ref(savedStemSettings.enabled === true)
+const languageOf = track => typeof track?.language === 'string' ? track.language.trim() : ''
+const instrumental = computed(() => languageOf(currentMusic.value) === '纯音乐')
+const stemEnabled = ref(!previewSite && savedStemSettings.enabled === true)
 const stemVocals = ref(Number.isFinite(savedStemSettings.vocals)
   ? Math.max(0, Math.min(1, savedStemSettings.vocals))
   : 1)
@@ -399,8 +385,9 @@ const parsedLyrics = ref([])
 // 播放模式相关状态
 const playbackMode = ref('list_repeat') // 'list_repeat', 'single_repeat', 'shuffle'
 const playlist = ref([])
-const isFavorite = ref(false) // 当前音乐是否已收藏
+import { usePlayerFavorite } from '@/composables/usePlayerFavorite.js'
 const favoriteCount = ref(null) // 当前音乐收藏数，未知时为 null
+const { isFavorite, favoriteBusy, toggleFavorite } = usePlayerFavorite(currentMusic, favoriteCount, toast)
 const commentCount = ref(0) // 当前音乐评论数
 const showClearConfirm = ref(false) // 是否显示清空确认模态框
 
@@ -423,96 +410,6 @@ const getToken = () => {
   return localStorage.getItem('userToken')
 }
 
-// 切换收藏状态
-const toggleFavorite = async () => {
-  if (!currentMusic.value) return
-  
-  const token = getToken()
-  if (!token) {
-    toast.error(t('common.needLogin'))
-    return
-  }
-  
-  if (isFavorite.value) {
-    // 取消收藏
-    try {
-      const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites/${currentMusic.value.id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': token
-        }
-      })
-      
-      const data = await response.json()
-      if (data.success) {
-        isFavorite.value = false
-        if (favoriteCount.value !== null) {
-          favoriteCount.value = Math.max(0, favoriteCount.value - 1)
-        }
-        toast.success(t('player.unfavoriteSuccess'))
-      } else {
-        toast.error(t('player.unfavoriteFailed') + ': ' + data.message)
-      }
-    } catch (error) {
-      console.error('取消收藏失败:', error)
-      toast.error(t('player.unfavoriteFailed'))
-    }
-  } else {
-    // 添加收藏
-    try {
-      const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites`, {
-        method: 'POST',
-        headers: {
-          'Authorization': token,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ musicId: currentMusic.value.id })
-      })
-      
-      const data = await response.json()
-      if (data.success) {
-        isFavorite.value = true
-        if (favoriteCount.value !== null) {
-          favoriteCount.value += 1
-        }
-        toast.success(t('player.favoriteSuccess'))
-      } else {
-        toast.error(t('player.favoriteFailed') + ': ' + data.message)
-      }
-    } catch (error) {
-      console.error('收藏失败:', error)
-      toast.error(t('player.favoriteFailed'))
-    }
-  }
-}
-
-// 检查当前音乐是否已收藏
-const checkFavoriteStatus = async () => {
-  if (!currentMusic.value) return
-  
-  const token = getToken()
-  if (!token) {
-    isFavorite.value = false
-    return
-  }
-  
-  try {
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/user/favorites`, {
-      method: 'GET',
-      headers: {
-        'Authorization': token
-      }
-    })
-    
-    const data = await response.json()
-    if (data.success && data.favorites) {
-      isFavorite.value = data.favorites.some(m => m.id === currentMusic.value.id)
-    }
-  } catch (error) {
-    console.error('获取收藏状态失败:', error)
-  }
-}
-
 const stemStatusText = computed(() => {
   if (stemStatusMessage.value) return stemStatusMessage.value
   if (stemPhase.value === 'preparing') return t('player.stemPreparing')
@@ -529,12 +426,36 @@ const persistStemSettings = () => {
   }))
 }
 
+// 仅保存浏览器级音量，不包含歌曲或账号信息。禁用存储时仍可调节。
+const volumeKey = 'neko:playerVolume'
+function readVolume() {
+  try {
+    const saved = localStorage.getItem(volumeKey)
+    if (saved == null || !saved.trim()) return 1
+    const value = Number(saved)
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 1
+  } catch { return 1 }
+}
+const volume = ref(readVolume())
+const previousVolume = ref(volume.value || 1)
+function toggleMute() {
+  if (volume.value > 0) {
+    previousVolume.value = volume.value
+    volume.value = 0
+  } else volume.value = previousVolume.value
+}
+watch(volume, () => {
+  try { localStorage.setItem(volumeKey, String(volume.value)) } catch { /* 仅本页生效 */ }
+  if (audioPlayer.value) audioPlayer.value.volume = playerGain(volume.value, stemActive.value ? stemVocals.value : 1)
+  if (stemAccompanimentPlayer.value) stemAccompanimentPlayer.value.volume = playerGain(volume.value, stemInstrumental.value)
+})
+
 const applyStemGains = () => {
   if (audioPlayer.value) {
-    audioPlayer.value.volume = stemActive.value ? stemVocals.value : (isPlaying.value ? 1 : 0)
+    audioPlayer.value.volume = playerGain(volume.value, stemActive.value ? stemVocals.value : (isPlaying.value ? 1 : 0))
   }
   if (stemAccompanimentPlayer.value) {
-    stemAccompanimentPlayer.value.volume = stemInstrumental.value
+    stemAccompanimentPlayer.value.volume = playerGain(volume.value, stemInstrumental.value)
   }
   persistStemSettings()
 }
@@ -553,10 +474,11 @@ const toggleStemMixer = () => {
 const playStemAccompaniment = () => {
   const accompaniment = stemAccompanimentPlayer.value
   if (!stemActive.value || !accompaniment) return
-  accompaniment.volume = stemInstrumental.value
+  accompaniment.volume = playerGain(volume.value, stemInstrumental.value)
+  const seq = stemJobSeq
   const result = accompaniment.play()
   result?.catch?.((error) => {
-    if (error?.name !== 'AbortError') console.warn('[player] 伴奏轨播放失败', error)
+    if (error?.name !== 'AbortError' && seq === stemJobSeq) void onStemError()
   })
 }
 
@@ -594,9 +516,13 @@ const activateStemPlayback = async (result, musicId) => {
   if (!result.vocalsUrl || !result.accompanimentUrl) throw new Error('separation_url_missing')
   if (String(currentMusic.value?.id) !== String(musicId)) return
   const main = audioPlayer.value
-  const resumeAt = main?.currentTime || currentTime.value || 0.1
+  const seq = stemJobSeq
+  const intent = playIntent
+  const resumeAt = main?.currentTime ?? currentTime.value ?? 0
   const shouldPlay = isPlaying.value && !main?.paused
 
+  // 已缓存分轨可能先于原声签发返回，不让迟到的原声替换人声轨。
+  audioSrcSeq++
   stemActive.value = true
   stemPhase.value = 'active'
   stemStatusMessage.value = ''
@@ -605,7 +531,8 @@ const activateStemPlayback = async (result, musicId) => {
   await nextTick()
 
   const apply = () => {
-    if (!stemActive.value || instrumental.value || String(currentMusic.value?.id) !== String(musicId)) return
+    if (seq !== stemJobSeq || intent !== playIntent || !stemActive.value || instrumental.value ||
+        !lfmlPlayerCurrent() || String(currentMusic.value?.id) !== String(musicId)) return
     const primary = audioPlayer.value
     const accompaniment = stemAccompanimentPlayer.value
     if (!primary || !accompaniment) return
@@ -615,8 +542,8 @@ const activateStemPlayback = async (result, musicId) => {
     } catch {
       /* loadedmetadata 后还会再同步一次 */
     }
-    primary.volume = stemVocals.value
-    accompaniment.volume = stemInstrumental.value
+    primary.volume = playerGain(volume.value, stemVocals.value)
+    accompaniment.volume = playerGain(volume.value, stemInstrumental.value)
     if (shouldPlay) {
       safePlay(primary)
       playStemAccompaniment()
@@ -628,11 +555,11 @@ const activateStemPlayback = async (result, musicId) => {
   }
 }
 
-const resolveStemLanguage = async (track) => {
-  if (!track.language?.trim()) {
+const resolveStemLanguage = async (track, seq) => {
+  if (!languageOf(track)) {
     const data = await fetchTrackInfo(track.id).catch(() => null)
-    if (currentMusic.value !== track || instrumental.value) return false
-    if (!data?.success || !data.data?.language?.trim()) {
+    if (seq !== stemJobSeq || !lfmlPlayerCurrent() || currentMusic.value !== track || instrumental.value) return false
+    if (!data?.success || !languageOf(data.data)) {
       stemPhase.value = 'error'
       return false
     }
@@ -642,19 +569,21 @@ const resolveStemLanguage = async (track) => {
 }
 
 const prepareStemSeparation = async (track = currentMusic.value) => {
-  if (!stemEnabled.value || !track?.id || instrumental.value) return
+  if (!lfmlPlayerCurrent() || !stemEnabled.value || !track?.id || instrumental.value) return
   abortStemJob()
   const seq = stemJobSeq
   const controller = new AbortController()
   stemAbortController = controller
+  const currentJob = () => seq === stemJobSeq && !controller.signal.aborted && lfmlPlayerCurrent() &&
+    String(currentMusic.value?.id) === String(track.id)
   stemPhase.value = 'preparing'
   stemStatusMessage.value = ''
   try {
-    if (!await resolveStemLanguage(track) || seq !== stemJobSeq || controller.signal.aborted) return
+    if (!await resolveStemLanguage(track, seq) || !currentJob() || instrumental.value) return
     const result = await requestStemSeparation(track.id, {
       signal: controller.signal,
       onProgress: (event, data) => {
-        if (seq !== stemJobSeq || String(currentMusic.value?.id) !== String(track.id)) return
+        if (!currentJob() || instrumental.value) return
         if (event === 'queued') {
           stemStatusMessage.value = t('player.stemQueued', { position: data?.queuePosition ?? '-' })
         } else if (event === 'chunk') {
@@ -665,14 +594,14 @@ const prepareStemSeparation = async (track = currentMusic.value) => {
         }
       },
     })
-    if (seq !== stemJobSeq || controller.signal.aborted) return
+    if (!currentJob()) return
     if (result.instrumental) {
       currentMusic.value.language = '纯音乐'
       return
     }
     if (!instrumental.value) await activateStemPlayback(result, track.id)
   } catch (error) {
-    if (error?.name === 'AbortError' || seq !== stemJobSeq) return
+    if (error?.name === 'AbortError' || !currentJob() || instrumental.value) return
     stemEnabled.value = false
     stemPhase.value = 'error'
     stemStatusMessage.value = error?.message || t('player.stemFailed')
@@ -686,16 +615,22 @@ const prepareStemSeparation = async (track = currentMusic.value) => {
 const restoreOriginalAfterStem = async () => {
   const track = currentMusic.value
   if (!track) return
-  const position = audioPlayer.value?.currentTime || currentTime.value || 0.1
+  const seq = stemJobSeq
+  const intent = playIntent
+  const position = audioPlayer.value?.currentTime ?? currentTime.value ?? 0
   const shouldPlay = isPlaying.value
   stemActive.value = false
   stemAccompanimentSrc.value = ''
   pauseStemPlayback()
-  if (!audioSrc.value || audioSrc.value.includes('/media/music/')) {
-    await refreshAudioSrc(track)
-    await nextTick()
-  }
+  // 分轨地址可能是独立路径，按曲目重新解析原声，不依赖地址格式。
+  playingElement = null
+  audioPlayer.value?.pause()
+  audioSrc.value = ''
+  await refreshAudioSrc(track)
+  await nextTick()
   const apply = () => {
+    if (seq !== stemJobSeq || intent !== playIntent || stemActive.value || !audioSrc.value ||
+        !lfmlPlayerCurrent() || track.id !== currentMusic.value?.id) return
     const el = audioPlayer.value
     if (!el) return
     try {
@@ -703,13 +638,25 @@ const restoreOriginalAfterStem = async () => {
     } catch {
       /* ignore */
     }
-    el.volume = shouldPlay ? 1 : 0
+    el.volume = playerGain(volume.value, shouldPlay ? 1 : 0)
     if (shouldPlay) safePlay(el)
   }
   apply()
   if (audioPlayer.value?.readyState < 1) {
     audioPlayer.value?.addEventListener('loadedmetadata', apply, { once: true })
   }
+}
+
+// 任一轨失败都退出混音，避免无声伴奏或重复尝试播放坏轨。
+const onStemError = async () => {
+  if (!stemActive.value || !lfmlPlayerCurrent()) return
+  abortStemJob()
+  stemEnabled.value = false
+  stemPhase.value = 'error'
+  stemStatusMessage.value = t('player.stemFailed')
+  persistStemSettings()
+  toast.error(stemStatusMessage.value)
+  await restoreOriginalAfterStem()
 }
 
 const toggleStemEnabled = async () => {
@@ -728,7 +675,9 @@ const toggleStemEnabled = async () => {
     return
   }
   const track = currentMusic.value
-  if (!await resolveStemLanguage(track) || currentMusic.value !== track) return
+  const seq = stemJobSeq
+  if (!lfmlPlayerCurrent() || !await resolveStemLanguage(track, seq) || seq !== stemJobSeq ||
+      !lfmlPlayerCurrent() || currentMusic.value !== track || instrumental.value) return
   stemEnabled.value = true
   persistStemSettings()
   await prepareStemSeparation(track)
@@ -736,9 +685,27 @@ const toggleStemEnabled = async () => {
 
 // 播放/暂停控制
 const togglePlayPause = () => {
+  playIntent++
+  if (previewSite && currentMusic.value) {
+    if (isPlaying.value || loadingPreview || (audioPlayer.value && !audioPlayer.value.paused)) {
+      stopPreview()
+    } else {
+      unlockAudioAnalyser()
+      playPreview(currentMusic.value, atPreviewEnd ? 0 : currentTime.value)
+    }
+    return
+  }
   // 播放是明确的手势路径：在此解锁音频分析（建立 AudioContext 并 resume）
   if (!isPlaying.value) unlockAudioAnalyser()
 
+  if (currentMusic.value && !isPlaying.value && !audioSrc.value) {
+    void switchToTrack(currentMusic.value, currentTime.value)
+    return
+  }
+  if (currentMusic.value && isPlaying.value && !audioPlayer.value) {
+    reflect(false)
+    return
+  }
   if (audioPlayer.value && currentMusic.value) {
     if (isPlaying.value) {
       // 暂停：直接暂停，避免重音
@@ -772,7 +739,7 @@ const togglePlayPause = () => {
  */
 const resumeAudio = (audioElement = audioPlayer.value) => {
   if (audioElement) {
-    audioElement.volume = stemActive.value ? stemVocals.value : 1
+    audioElement.volume = playerGain(volume.value, stemActive.value ? stemVocals.value : 1)
   }
   if (stemActive.value) playStemAccompaniment()
 }
@@ -780,6 +747,7 @@ const resumeAudio = (audioElement = audioPlayer.value) => {
 /** 暂停并静音，避免暂停瞬间的重音。 */
 const pauseAudio = (audioElement = audioPlayer.value) => {
   if (!audioElement) return
+  playingElement = null
   audioElement.volume = 0
   audioElement.pause()
   pauseStemPlayback()
@@ -798,28 +766,21 @@ const pauseAudio = (audioElement = audioPlayer.value) => {
  */
 const safePlay = (el) => {
   if (!el) return
-  let result
-  try {
-    result = el.play()
-  } catch (err) {
-    isPlaying.value = false
-    updateGlobalPlayerState()
-    broadcastPlayerStateChange()
-    return
+  const intent = playIntent
+  const reject = error => {
+    if (intent !== playIntent || !lfmlPlayerCurrent() || error?.name === 'AbortError') return
+    pauseAudio(el)
+    reflect(false)
+    if (!el.error) toast.warning(t('player.mediaError'), { id: 'qt-media' })
   }
-  if (result?.catch) {
-    result.catch((err) => {
-      if (err?.name === 'AbortError') return // 被新的 load/play 取代，正常
-      isPlaying.value = false
-      updateGlobalPlayerState()
-      broadcastPlayerStateChange()
-    })
-  }
+  try { el.play()?.catch(reject) } catch (error) { reject(error) }
 }
 
 // 音频结束事件
 // 音频结束事件 - 现在根据播放模式处理
 const onAudioEnded = () => {
+  if (passiveSnapshot) return
+  if (previewSite) return finishPreview()
   if (playbackMode.value === 'single_repeat') {
     // 单曲循环：重新播放当前歌曲
     if (audioPlayer.value && currentMusic.value) {
@@ -845,11 +806,15 @@ const onAudioEnded = () => {
 
 // 时间更新事件
 const onTimeUpdate = () => {
+  if (passiveSnapshot) return
   if (audioPlayer.value) {
+    if (previewSite && (!audioSrc.value || atPreviewEnd || loadingPreview)) return
+    if (previewSite && audioPlayer.value.currentTime >= previewSeconds) return finishPreview()
     currentTime.value = audioPlayer.value.currentTime
     progress.value = currentTime.value
     updateGlobalPlayerState()
-    
+    broadcastPlayerStateChange()
+
     // 更新媒体会话播放位置
     updateMediaSessionPositionState()
     
@@ -859,9 +824,24 @@ const onTimeUpdate = () => {
 }
 
 // 音频元数据加载完成
+const canSeek = ref(false)
+const bufferedPercent = ref(0)
+function updateSeekable() {
+  const el = audioPlayer.value
+  canSeek.value = !!(el?.readyState && el.seekable.length && Number.isFinite(el.duration))
+  bufferedPercent.value = 0
+  // 只展示从起点连续缓冲的范围，拖动产生的孤立分段不能伪装成已缓存整段。
+  if (el?.buffered?.length && el.buffered.start(0) < 0.1 && duration.value > 0) {
+    bufferedPercent.value = Math.min(100, el.buffered.end(0) / duration.value * 100)
+  }
+}
+watch(audioSrc, () => { canSeek.value = false; bufferedPercent.value = 0 })
+watch(canSeek, () => broadcastPlayerStateChange())
 const onLoadedMetadata = () => {
+  if (passiveSnapshot) return
+  updateSeekable()
   if (audioPlayer.value) {
-    duration.value = audioPlayer.value.duration
+    duration.value = previewSite ? previewSeconds : audioPlayer.value.duration
     updateGlobalPlayerState()
     // 广播播放状态变化
     broadcastPlayerStateChange()
@@ -889,10 +869,11 @@ const onProgressChange = (event) => {
  * 保证 seek 后状态广播、媒体会话位置都与既有行为一致。
  */
 const seekTo = (seconds) => {
-  if (!audioPlayer.value || !currentMusic.value) return
+  if (!canSeek.value || !audioPlayer.value || !currentMusic.value) return
   const total = duration.value || audioPlayer.value.duration || 0
   const target = Math.max(0, Math.min(Number(seconds) || 0, total || Number(seconds) || 0))
 
+  if (previewSite && target >= previewSeconds) return finishPreview()
   audioPlayer.value.currentTime = target
   if (stemAccompanimentPlayer.value) {
     try {
@@ -931,7 +912,8 @@ const handlePlayerCommand = (e) => {
       if (!isPlaying.value) togglePlayPause()
       break
     case 'pause':
-      if (isPlaying.value) togglePlayPause()
+      if (previewSite) stopPreview()
+      else if (isPlaying.value) togglePlayPause()
       break
     case 'next':
       playNext()
@@ -962,7 +944,7 @@ const handlePlayerCommand = (e) => {
 
 // 更新全局播放器状态
 const updateGlobalPlayerState = () => {
-  if (!lfmlPlayerCurrent()) return
+  if (!lfmlPlayerCurrent() || passiveSnapshot) return
   const state = {
     isPlaying: isPlaying.value,
     currentTime: currentTime.value,
@@ -982,6 +964,7 @@ const broadcastPlayerStateChange = () => {
   const event = new CustomEvent('playerStateChange', {
     detail: {
       source: 'globalPlayer',
+      canSeek: canSeek.value,
       isPlaying: isPlaying.value,
       currentTime: currentTime.value,
       duration: duration.value,
@@ -1064,10 +1047,10 @@ const loadLyrics = async (musicId) => {
   try {
     const data = await fetchTrackInfo(musicId)
     // 期间已经切歌：丢弃过期歌词，别把上一首的歌词盖到新曲目上
-    if (String(currentMusic.value?.id) !== String(musicId)) return
+    if (!lfmlPlayerCurrent() || currentMusic.value !== current || String(current?.id) !== String(musicId)) return
     if (data) {
       if (data.success) {
-        if (data.data?.language) currentMusic.value.language = data.data.language
+        if (!instrumental.value && languageOf(data.data)) current.language = data.data.language
         syncFavoriteCount(data.data)
         const lyricsText = typeof data.data?.lyrics === 'string' ? data.data.lyrics : ''
         lyrics.value = lyricsText
@@ -1081,6 +1064,7 @@ const loadLyrics = async (musicId) => {
       parsedLyrics.value = []
     }
   } catch (error) {
+    if (!lfmlPlayerCurrent() || currentMusic.value !== current) return
     console.error('加载歌词失败:', error)
     lyrics.value = ''
     parsedLyrics.value = []
@@ -1122,9 +1106,7 @@ const barLyric = computed(() => {
 
 // 处理封面图片加载错误
 const handleImageError = (event) => {
-  // 失败后切默认封面，并解除 onerror，避免后端离线时同一地址无限重试。
-  event.target.onerror = null
-  event.target.src = `${API_CONFIG.BASE_URL}/api/music/cover/0`
+  fallbackCover(event.target, '/logo.svg')
 }
 
 // 清空播放列表
@@ -1145,6 +1127,9 @@ const clearPlaylist = () => {
  * 因此这里必须把它也一并清除，否则列表空了、播放条却仍停在那里。
  */
 const confirmClearPlaylist = ({ silent = false } = {}) => {
+  playIntent++
+  audioSrcSeq++
+  if (previewSite) stopPreview(true)
   // 先停掉正在播放的音频（<audio> 会在 currentMusic 置空后随之卸载）
   pauseAudio()
 
@@ -1160,13 +1145,15 @@ const confirmClearPlaylist = ({ silent = false } = {}) => {
   duration.value = 0
   parsedLyrics.value = []
   lyrics.value = ''
-  isFavorite.value = false
   favoriteCount.value = null
   commentCount.value = 0
   showPlaylist.value = false
 
   localStorage.removeItem('currentPlayingMusic')
-  updateGlobalPlayerState()
+  waitingForPlayback = false
+  rememberPlaybackTab(false)
+  if (passiveSnapshot) localStorage.removeItem('globalPlayerState')
+  else updateGlobalPlayerState()
 
   // 广播：currentMusic 为 null，播放页与 App 外壳据此收回播放条
   broadcastPlayerStateChange()
@@ -1210,6 +1197,37 @@ const getPlaybackModeTitle = () => {
 
 // 播放列表显示状态
 const showPlaylist = ref(false)
+const queueButton = ref(null)
+const queuePanel = ref(null)
+const inDetail = computed(() => router.currentRoute.value.path.startsWith('/detail/'))
+watch(inDetail, () => {
+  showPlaylist.value = false
+  showStemMixer.value = false
+})
+watch(showPlaylist, async open => {
+  await nextTick()
+  if (inDetail.value) return
+  if (open) queuePanel.value?.querySelector('[aria-current],button:not(:disabled)')?.focus()
+  else if (!showStemMixer.value) queueButton.value?.focus()
+})
+function onPlayerKey(event) {
+  if (inDetail.value || !currentMusic.value || audioPlayer.value?.closest('[inert]') ||
+      document.querySelector('[aria-modal="true"]')) return
+  if (showPlaylist.value) {
+    cycleFocus(event, queuePanel.value)
+    if (event.key === 'Escape') showPlaylist.value = false
+  }
+  if (event.key === 'Escape' && showStemMixer.value) {
+    showStemMixer.value = false
+    document.querySelector('.gp-stem-button')?.focus()
+  }
+  if (isPlaybackShortcut(event)) {
+    event.preventDefault()
+    togglePlayPause()
+  }
+}
+onMounted(() => window.addEventListener('keydown', onPlayerKey))
+onUnmounted(() => window.removeEventListener('keydown', onPlayerKey))
 
 // 切换播放列表显示
 const togglePlaylist = () => {
@@ -1324,120 +1342,30 @@ const playNextInShuffle = (fromEnded = false) => {
 
 // 监听localStorage变化，响应播放音乐的改变
 const handleStorageChange = (e) => {
+  // 不让另一个标签页的时间广播触发新签发或抢走暂停意图。
+  if (previewSite && [claimKey, 'globalPlayerState', 'currentPlayingMusic'].includes(e.key)) return
   if (!lfmlPlayerCurrent()) return
-  if (e.key === 'currentPlayingMusic') {
-    // 只有在音乐实际改变时才重置播放器
-    const newMusic = e.newValue ? JSON.parse(e.newValue) : null;
-    if (newMusic && (!currentMusic.value || String(newMusic.id) !== String(currentMusic.value.id))) {
-      // 跨标签页切歌：同样收敛到 switchToTrack，避免再手写 src/load 的竞态。
-      // 尊重另一个标签页写入的播放状态（可能是暂停着切歌）。
-      let shouldPlay = true
-      try {
-        const stored = JSON.parse(localStorage.getItem('globalPlayerState') || 'null')
-        if (stored && typeof stored.isPlaying === 'boolean') shouldPlay = stored.isPlaying
-      } catch {
-        /* ignore */
-      }
-
-      switchToTrack(newMusic).then(() => {
-        if (!shouldPlay) {
-          isPlaying.value = false
-          pauseAudio()
-          updateGlobalPlayerState()
-          broadcastPlayerStateChange()
-          updateMediaSessionPlaybackState()
-        }
-      })
-
-      // 检查收藏状态
-      checkFavoriteStatus()
-    } else if (!e.newValue) {
-      // 没有音乐了，暂停播放器
-      currentMusic.value = null;
-      audioSrc.value = '';
-      if (audioPlayer.value) {
-        audioPlayer.value.pause();
-        // 重置播放时间
-        currentTime.value = 0;
-        progress.value = 0;
-        isPlaying.value = false;
-        duration.value = 0;
-        updateGlobalPlayerState();
-        // 广播播放状态变化
-        broadcastPlayerStateChange();
-        // 更新媒体会话播放状态
-        updateMediaSessionPlaybackState();
-        // 更新媒体会话播放位置
-        updateMediaSessionPositionState()
-      }
-      // 清空歌词
-      lyrics.value = ''
-      parsedLyrics.value = []
-      favoriteCount.value = null
-      commentCount.value = 0
-      isFavorite.value = false
-      // 清除媒体会话元数据
-      if ('mediaSession' in navigator) {
-        navigator.mediaSession.metadata = null
-      }
+  // storage 来自其他文档。只接收最新快照，绝不回写或为其他页签发。
+  if ([claimKey, 'currentPlayingMusic', 'globalPlayerState'].includes(e.key)) {
+    if (e.newValue !== localStorage.getItem(e.key)) return
+    if (!passiveSnapshot) {
+      // 另一页明确接手播放或清空队列时，取消本页尚未完成的媒体请求。
+      if (e.key !== claimKey && !(e.key === 'currentPlayingMusic' && !e.newValue)) return
+      if (e.key === claimKey && !e.newValue) return
+      passiveSnapshot = true
+      waitingForPlayback = false
+      rememberPlaybackTab(false)
+      playIntent++
+      audioSrcSeq++
+      pauseAudio()
+      abortStemJob()
+      stemActive.value = false
+      stemAccompanimentSrc.value = ''
+      audioSrc.value = ''
+      canSeek.value = false
     }
-  } else if (e.key === 'globalPlayerState') {
-    // 从播放页面接收状态更新
-    if (e.newValue) {
-      const state = JSON.parse(e.newValue);
-      // 更新播放器状态，无论audio元素是否准备好
-      const previousIsPlaying = isPlaying.value;
-      isPlaying.value = state.isPlaying;
-      currentTime.value = state.currentTime;
-      duration.value = state.duration;
-      progress.value = state.currentTime;
-      
-      // 如果有audio元素则同步操作
-      if (audioPlayer.value && currentMusic.value) {
-        // 等待音频加载完成再执行操作
-        const updateWhenReady = () => {
-          if (audioPlayer.value) {
-            audioPlayer.value.currentTime = state.currentTime;
-            if (state.isPlaying && !previousIsPlaying) {
-              // 如果状态从暂停变为播放，则开始播放音频
-              resumeAudio();
-              safePlay(audioPlayer.value);
-            } else if (!state.isPlaying) {
-              // 如果状态变为暂停，则暂停音频
-              pauseAudio()
-            }
-          }
-        };
-        
-        if (audioPlayer.value.readyState >= 2) { // HAVE_CURRENT_DATA
-          updateWhenReady();
-        } else {
-          audioPlayer.value.addEventListener('loadeddata', updateWhenReady, { once: true });
-        }
-        updateGlobalPlayerState();
-        // 更新媒体会话播放状态
-        updateMediaSessionPlaybackState();
-      } else if (currentMusic.value) {
-        // 如果audio元素还没准备好，等待并执行操作
-        const handleMetadata = () => {
-          if (audioPlayer.value) {
-            audioPlayer.value.currentTime = state.currentTime;
-            if (state.isPlaying && !previousIsPlaying) {
-              // 如果状态从暂停变为播放，则开始播放音频
-              resumeAudio();
-              safePlay(audioPlayer.value);
-            } else if (!state.isPlaying) {
-              // 如果状态变为暂停，则暂停音频
-              pauseAudio()
-            }
-          }
-        };
-        
-        audioPlayer.value?.addEventListener('loadedmetadata', handleMetadata, { once: true });
-      }
-      // 更新媒体会话播放位置
-      updateMediaSessionPositionState()
-    }
+    restoreSnapshot()
+    updateMediaSessionPlaybackState()
   } else if (e.key === 'globalPlaylist') {
     // 当播放列表更新时，同步更新本地播放列表
     if (e.newValue) {
@@ -1454,10 +1382,206 @@ const handleStorageChange = (e) => {
 // 播放地址解析与失效自愈
 // ------------------------------------------------------------
 // 签发接口可能因网络抖动返回失败，此时重新取一次并恢复到原播放位置。
+// 选曲代次与地址签发分开。暂停、换曲、清空后，旧的异步回调不能重新起播。
+let playIntent = 0
+let passiveSnapshot = !previewSite
+
+// 仅标记当前标签是否接手过播放，不保存账号、地址或媒体内容。
+const tabFlag = 'neko.playback.activeTab'
+const claimKey = 'neko.playback.claim'
+let waitingForPlayback = false
+function rememberPlaybackTab(active) {
+  if (previewSite) return
+  try {
+    if (active) sessionStorage.setItem(tabFlag, '1')
+    else sessionStorage.removeItem(tabFlag)
+  } catch { /* 禁止标签存储时只支持手动继续 */ }
+}
+
+function restoreSnapshot() {
+  if (!lfmlPlayerCurrent() || !passiveSnapshot) return
+  let track, state
+  try {
+    track = JSON.parse(localStorage.getItem('currentPlayingMusic') || 'null')
+    state = JSON.parse(localStorage.getItem('globalPlayerState') || 'null')
+  } catch { return }
+  if (currentMusic.value?.id !== track?.id) {
+    currentMusic.value = track
+    parsedLyrics.value = []
+    lyrics.value = ''
+    favoriteCount.value = null
+    commentCount.value = 0
+    if (track) {
+      loadLyrics(track.id)
+      loadCommentCount(track.id)
+    } else if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = null
+    }
+  }
+  duration.value = track ? Number(state?.duration) || Number(track.duration) || 0 : 0
+  currentTime.value = progress.value = track ? resumePosition(state?.currentTime, duration.value) : 0
+  isPlaying.value = false
+  broadcastPlayerStateChange()
+}
+
+function resumePosition(value, length) {
+  const t = Number(value)
+  return Number.isFinite(t) && t > 0 && (!length || t < length) ? t : 0
+}
 let audioSrcSeq = 0
 let audioSrcRetry = 0
 
-const refreshAudioSrc = async (track) => {
+// 独立站沿用一个音频元素。每次明确点播只有一个重试预算，签发成功不重置。
+const previewSeconds = 35
+let action, loadingPreview = false, atPreviewEnd = false
+let interrupted = false
+let sourceIssued = 0
+function reflect(playing) {
+  isPlaying.value = playing
+  updateGlobalPlayerState()
+  broadcastPlayerStateChange()
+  updateMediaSessionPlaybackState()
+}
+// 仅跟踪已实际起播的同一媒体。内部换源也会触发异步 pause。
+let playingElement = null
+let playingSource = ''
+function syncActualPlayback(event) {
+  // 只有真正开始播放后才接手，避免相同进度被存储去重或签发失败打断原页。
+  if (!previewSite) {
+    const el = audioPlayer.value
+    if (!el || (event && event.currentTarget !== el) || passiveSnapshot || !lfmlPlayerCurrent()) return
+    if (event?.type === 'pause') {
+      if (el !== playingElement || !el.paused || el.ended || el.error || !el.readyState ||
+          !audioSrc.value || audioSrc.value !== playingSource || !isPlaying.value) return
+      playingElement = null
+      playIntent++
+      pauseStemPlayback()
+      reflect(false)
+      return
+    }
+    if (!el.paused && isPlaying.value) {
+      playingElement = el
+      playingSource = audioSrc.value
+    }
+    if (waitingForPlayback && isPlaying.value && !el.paused) {
+      waitingForPlayback = false
+      rememberPlaybackTab(true)
+      localStorage.setItem(claimKey, String(performance.timeOrigin + performance.now()))
+      updateGlobalPlayerState()
+    }
+    return
+  }
+  if (!lfmlPlayerCurrent() || !audioSrc.value || loadingPreview) return
+  reflect(!!audioPlayer.value && !audioPlayer.value.paused && !atPreviewEnd)
+}
+function stopPreview(drop = false) {
+  action?.abort()
+  action = null
+  loadingPreview = false
+  interrupted = false
+  pauseAudio()
+  if (drop) audioSrc.value = ''
+  reflect(false)
+}
+function finishPreview() {
+  if (atPreviewEnd) return
+  atPreviewEnd = true
+  currentTime.value = progress.value = previewSeconds
+  stopPreview(true)
+  toast.info('试听片段已结束', { id: 'qt-end' })
+}
+function disconnected() {
+  const intended = isPlaying.value || loadingPreview
+  if (intended) stopPreview()
+  interrupted = intended
+}
+function reconnected() {
+  if (interrupted) toast.info('网络已恢复，请点击播放继续', { id: 'qt-resume' })
+  interrupted = false
+}
+// 旧版在尚无音源时将 0.1 秒写作起播标记，试听恢复时剔除这一占位值。
+function restorePreviewPosition(value) {
+  const time = Number(value)
+  currentTime.value = progress.value = Number.isFinite(time) && time > 0 && time !== 0.1
+    ? Math.min(time, previewSeconds) : 0
+}
+async function playPreview(track, offset = 0, retry = 1) {
+  if (!lfmlPlayerCurrent() || !track) return
+  action?.abort()
+  const task = new AbortController()
+  action = task
+  const fresh = () => !task.signal.aborted && lfmlPlayerCurrent() &&
+    String(currentMusic.value?.id) === String(track.id)
+  if (!['4855','69464','69465'].includes(String(track.id))) {
+    stopPreview(true)
+    toast.warning('当前测试站仅开放指定曲目试听', { id: 'qt-limited' })
+    return
+  }
+  if (previewOffline.value) { interrupted = true; return }
+  atPreviewEnd = false
+  loadingPreview = true
+  task.retry = retry
+  duration.value = previewSeconds
+  reflect(true)
+  try {
+    if (!audioSrc.value || Date.now() - sourceIssued > 58000) {
+      while (fresh()) {
+        try {
+          const url = await resolveMediaUrl(track.id, { signal: task.signal })
+          if (!fresh()) return
+          if (url !== location.origin + '/media/music/' + track.id + '/hq.mp3') throw Error()
+          sourceIssued = Date.now()
+          audioSrc.value = url
+          break
+        } catch (err) {
+          if (!fresh()) return
+          if (!task.retry || !(err instanceof TypeError || err.status >= 500)) throw err
+          task.retry--
+          await new Promise(resolve => setTimeout(resolve, 1800))
+        }
+      }
+    }
+    await nextTick()
+    if (!fresh()) return
+    const el = audioPlayer.value
+    if (!el) throw Error()
+    if (el.error || !el.getAttribute('src')) el.load()
+    el.currentTime = Math.min(Math.max(Number(offset) || 0, 0), previewSeconds - 0.1)
+    resumeAudio(el)
+    await el.play()
+    if (fresh()) { loadingPreview = false; syncActualPlayback() }
+  } catch (err) {
+    if (!fresh()) return
+    if (audioPlayer.value?.error && audioSrc.value) return onPreviewError()
+    stopPreview(err.name !== 'NotAllowedError')
+    if (previewOffline.value) return
+    const reason = err.status === 403 ? t('player.previewDenied')
+      : err.status === 401 ? '此曲需要登录' : err.status === 404 ? '未找到该曲目的音频'
+      : err.status === 429 ? '试听暂时受限，请稍后再试'
+      : err.name === 'NotAllowedError' ? '浏览器已暂停播放，请点击继续'
+      : err instanceof TypeError ? '网络连接中断，请稍后点击继续' : '播放地址不可用，请稍后再试'
+    toast.warning(reason, { id: 'qt-issue' })
+  }
+}
+async function onPreviewError() {
+  const el = audioPlayer.value
+  if (!el?.error || !audioSrc.value || atPreviewEnd || !action || action.handled) return
+  const task = action
+  task.handled = true
+  const code = el.error.code
+  const time = currentTime.value
+  // media 元素不会暴露具体 HTTP 状态；仅网络中断重试同一地址，绝不凭猜测反复签发。
+  if (code === 2 && task.retry && !previewOffline.value && Date.now() - sourceIssued < 55000) {
+    await new Promise(resolve => setTimeout(resolve, 1600))
+    if (action === task && !task.signal.aborted) return playPreview(currentMusic.value, time, 0)
+    return
+  }
+  stopPreview(true)
+  if (!previewOffline.value) toast.warning(code === 3 ? '音频解码失败' : code === 2
+    ? '音频连接中断，请点击继续' : '音频资源不可用，请稍后再试', { id: 'qt-audio' })
+}
+
+const refreshAudioSrc = async (track, retry = false) => {
   if (!lfmlPlayerCurrent()) return
   if (!track || track.id == null) {
     audioSrc.value = ''
@@ -1468,40 +1592,49 @@ const refreshAudioSrc = async (track) => {
     const url = await resolveMediaUrl(track.id)
     if (seq !== audioSrcSeq || !lfmlPlayerCurrent()) return
     audioSrc.value = url
-    audioSrcRetry = 0
+    if (!retry) audioSrcRetry = 0
   } catch (error) {
     if (seq !== audioSrcSeq || !lfmlPlayerCurrent()) return
-    console.error('[player] 获取播放地址失败', error)
+    waitingForPlayback = false
     audioSrc.value = ''
-    toast.error(t('player.playUrlFailed'))
+    reflect(false)
+    const reason = {
+      401: 'common.needLogin', 403: 'player.playDenied',
+      404: 'player.notPlayable', 410: 'player.notPlayable', 429: 'player.playLimited',
+    }[error?.status] || (error instanceof TypeError ? 'common.networkError' : 'player.playUrlFailed')
+    toast.error(t(reason), { id: 'qt-url' })
   }
 }
 
 const onAudioError = async () => {
+  if (passiveSnapshot) return
+  if (previewSite) return onPreviewError()
   const track = currentMusic.value
   if (!track) return
-  if (stemActive.value) {
-    stemEnabled.value = false
-    stemActive.value = false
-    abortStemJob()
-    stemAccompanimentSrc.value = ''
-    pauseStemPlayback()
-    stemPhase.value = 'error'
-    stemStatusMessage.value = t('player.stemFailed')
-    persistStemSettings()
+  if (stemActive.value) return onStemError()
+  const code = audioPlayer.value?.error?.code
+  if (!audioSrc.value || !code || code === 1) return
+  if (code !== 2 || audioSrcRetry >= 2) {
+    pauseAudio()
+    audioSrc.value = ''
+    reflect(false)
+    toast.error(t(code === 3 ? 'player.decodeError' : 'player.mediaError'), { id: 'qt-media' })
+    return
   }
-  if (audioSrcRetry >= 2) return
   audioSrcRetry += 1
 
   const el = audioPlayer.value
   const resumeAt = el && Number.isFinite(el.currentTime) && el.currentTime > 0 ? el.currentTime : currentTime.value
+  const intent = playIntent
   const wasPlaying = isPlaying.value
-
-  await refreshAudioSrc(track)
+  const previousUrl = audioSrc.value
+  await refreshAudioSrc(track, true)
   await nextTick()
 
-  if (!audioPlayer.value || !audioSrc.value) return
+  if (intent !== playIntent || !lfmlPlayerCurrent() || !audioPlayer.value || !audioSrc.value) return
+  if (previousUrl === audioSrc.value && el?.error) el.load()
   const applyResume = () => {
+    if (intent !== playIntent || el !== audioPlayer.value) return
     try {
       audioPlayer.value.currentTime = resumeAt
     } catch {
@@ -1512,7 +1645,7 @@ const onAudioError = async () => {
   if (audioPlayer.value.readyState < 1) {
     audioPlayer.value.addEventListener('loadedmetadata', applyResume, { once: true })
   }
-  if (wasPlaying) safePlay(audioPlayer.value)
+  if (wasPlaying && isPlaying.value) safePlay(audioPlayer.value)
 }
 
 // 强制播放处理函数
@@ -1526,21 +1659,26 @@ const onAudioError = async () => {
  *   AbortError: The play() request was interrupted by a new load request
  * 拒绝（而且可能谁都没在播）。等 DOM 打完补丁再起播即可。
  */
-const handleForcePlay = async () => {
+const handleForcePlay = async (offset = 0) => {
+  if (previewSite) return
+  const intent = playIntent
   await nextTick()
+  if (intent !== playIntent || !audioSrc.value) return
   if (!lfmlPlayerCurrent()) return
   const el = audioPlayer.value
   if (!el || !currentMusic.value) return
 
+  const start = resumePosition(offset, duration.value) || 0.1
   isPlaying.value = true
-  currentTime.value = 0.1
-  progress.value = 0.1
+  currentTime.value = start
+  progress.value = start
   updateGlobalPlayerState()
 
   // 元数据未就绪时设置 currentTime 可能抛 InvalidStateError，等 loadedmetadata 再补
   const applyStart = () => {
+    if (intent !== playIntent || el !== audioPlayer.value) return
     try {
-      el.currentTime = 0.1
+      el.currentTime = resumePosition(start, el.duration) || 0.1
     } catch {
       /* ignore */
     }
@@ -1567,7 +1705,7 @@ const handleForcePlay = async () => {
  *   - 资源加载完全交给模板的 :src 绑定；
  *   - 等 DOM 打完补丁再起播（handleForcePlay），不再手动 load()。
  */
-const switchToTrack = async (track) => {
+const switchToTrack = async (track, offset = 0) => {
   if (!lfmlPlayerCurrent()) return
   if (!track || track.id == null) return
   if (track.playable === false) {
@@ -1575,9 +1713,22 @@ const switchToTrack = async (track) => {
     return
   }
 
+  const intent = ++playIntent
+  const wasPassive = passiveSnapshot
+  passiveSnapshot = false
+  waitingForPlayback = !previewSite
   const isSame = currentMusic.value && String(currentMusic.value.id) === String(track.id)
+  if (previewSite) stopPreview(!isSame)
+  if (wasPassive && isSame && stemEnabled.value) prepareStemSeparation(currentMusic.value)
 
   if (!isSame) {
+    canSeek.value = false
+    if (!previewSite) {
+      pauseAudio()
+      audioSrc.value = ''
+    }
+    parsedLyrics.value = []
+    lyrics.value = ''
     currentMusic.value = track
     duration.value = Number(track.duration) || 0
     favoriteCount.value = null
@@ -1597,11 +1748,21 @@ const switchToTrack = async (track) => {
   }
 
   localStorage.setItem('currentPlayingMusic', JSON.stringify(track))
-  currentTime.value = 0.1
-  progress.value = 0.1
+  const start = isSame ? resumePosition(offset, duration.value) : 0
+  currentTime.value = progress.value = previewSite ? start : (start || 0.1)
   if (!duration.value) duration.value = Number(track.duration) || 0
   isPlaying.value = true
   updateGlobalPlayerState()
+
+  if (previewSite) {
+    if (previewOffline.value) {
+      interrupted = true
+      reflect(false)
+      return
+    }
+    return playPreview(track)
+  }
+  broadcastPlayerStateChange()
 
   // 先取到播放地址，再交给模板 :src 绑定（handleForcePlay 依赖 DOM 补丁后的 src）
   if (!isSame || !audioSrc.value) {
@@ -1610,8 +1771,9 @@ const switchToTrack = async (track) => {
 
   // handleForcePlay 内部会 await nextTick、设置起始时间、恢复音量并起播
   if (!lfmlPlayerCurrent()) return
-  await handleForcePlay()
-  if (!lfmlPlayerCurrent()) return
+  if (intent !== playIntent || !isPlaying.value || !audioSrc.value) return
+  await handleForcePlay(start)
+  if (intent !== playIntent || !lfmlPlayerCurrent()) return
   void revalidateCurrentTrackPlayability()
 }
 
@@ -1622,6 +1784,7 @@ const switchToTrack = async (track) => {
  * 推送。这里只复核当前曲目，禁播时立即停播并标记列表项，但不删除歌单/收藏数据。
  */
 const revalidateCurrentTrackPlayability = async () => {
+  if (passiveSnapshot) return
   const track = currentMusic.value
   if (!track?.id || track.playable === false) return
   const musicId = String(track.id)
@@ -1631,7 +1794,7 @@ const revalidateCurrentTrackPlayability = async () => {
       headers: token ? { Authorization: token } : {}
     })
     const data = await response.json()
-    if (!lfmlPlayerCurrent() || String(currentMusic.value?.id) !== musicId || !data?.success || !data.data) return
+    if (passiveSnapshot || !lfmlPlayerCurrent() || String(currentMusic.value?.id) !== musicId || !data?.success || !data.data) return
     if (data.data.playable !== false) return
 
     pauseAudio()
@@ -1664,6 +1827,9 @@ const playMusicById = async (musicId) => {
   if (!lfmlPlayerCurrent()) return
   if (musicId == null || musicId === '') return
 
+  if (previewSite) stopPreview(true)
+  const intent = ++playIntent
+  const check = previewSite ? (action = new AbortController()) : null
   const target = playlist.value.find((item) => String(item?.id) === String(musicId))
   if (target) {
     await switchToTrack(target)
@@ -1671,9 +1837,9 @@ const playMusicById = async (musicId) => {
   }
 
   try {
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId}`)
+    const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId}`, { signal: check?.signal })
     const data = await response.json()
-    if (!lfmlPlayerCurrent() || !data?.success || !data.data) return
+    if (intent !== playIntent || check?.signal.aborted || !lfmlPlayerCurrent() || !data?.success || !data.data) return
     const track = data.data
     if (!playlist.value.some((item) => String(item?.id) === String(track.id))) {
       playlist.value.push(track)
@@ -1779,12 +1945,10 @@ const handlePlaylistUpdated = (e) => {
 /** 详情页试听片段时暂停底部播放器，避免双路音频与重复请求 */
 const handlePauseGlobalPlayer = () => {
   if (!lfmlPlayerCurrent()) return
-  if (audioPlayer.value && !audioPlayer.value.paused) {
-    pauseAudio()
-    isPlaying.value = false
-    updateGlobalPlayerState()
-    updateMediaSessionPlaybackState()
-  }
+  if (previewSite) return stopPreview()
+  playIntent++
+  pauseAudio()
+  reflect(false)
 }
 
 onMounted(() => {
@@ -1802,7 +1966,7 @@ onMounted(() => {
     pauseStemPlayback()
     stemPhase.value = 'idle'
     stemStatusMessage.value = ''
-    if (!blocked && id != null && stemEnabled.value) {
+    if (!passiveSnapshot && !blocked && id != null && stemEnabled.value) {
       prepareStemSeparation(currentMusic.value)
     }
   })
@@ -1830,14 +1994,15 @@ onMounted(() => {
   window.addEventListener('pauseGlobalPlayer', handlePauseGlobalPlayer)
   // 监听来自全屏播放页的播放指令（见 composables/usePlaybackBridge.js）
   window.addEventListener('playerCommand', handlePlayerCommand)
-  // 初始检查hash
-  handleHashChange()
+  if (previewSite) {
+    window.addEventListener('qt-disconnected', disconnected)
+    window.addEventListener('qt-reconnected', reconnected)
+  } else handleHashChange()
 
   // 初始化当前播放音乐
   const storedMusic = localStorage.getItem('currentPlayingMusic')
   if (storedMusic) {
     currentMusic.value = JSON.parse(storedMusic)
-    refreshAudioSrc(currentMusic.value)
     
     // 如果当前音乐不在播放列表中，则添加进去
     if (currentMusic.value && playlist.value) {
@@ -1856,30 +2021,34 @@ onMounted(() => {
       loadCommentCount(currentMusic.value.id)
       // 初始化媒体会话
       initializeMediaSession(currentMusic.value)
-      // 检查收藏状态
-      checkFavoriteStatus()
     }
   }
   
-  // 初始化时从localStorage获取播放状态
-  const storedState = localStorage.getItem('globalPlayerState');
-  if (storedState) {
-    const state = JSON.parse(storedState);
-    currentTime.value = state.currentTime;
-    duration.value = state.duration;
-    progress.value = state.currentTime;
-    
-    // 如果全局播放器应该正在播放，则同步播放状态
-    isPlaying.value = state.isPlaying;
-
-    // 恢复上次的播放：<audio> 是 v-if 渲染的，挂载这一刻 ref 通常还是 null，
-    // 所以不能加 audioPlayer 判断；handleForcePlay 内部会 await nextTick 再取元素。
-    if (currentMusic.value && isPlaying.value) {
-      setTimeout(() => {
-        handleForcePlay();
-      }, 100); // 稍微延迟确保组件完全加载
+  // 新标签只恢复显示。刷新本页且之前正在播放时才自动续播。
+  if (previewSite) {
+    const stored = localStorage.getItem('globalPlayerState')
+    if (stored) {
+      const state = JSON.parse(stored)
+      restorePreviewPosition(state.currentTime)
+      isPlaying.value = false
+      duration.value = previewSeconds
+      atPreviewEnd = currentTime.value >= previewSeconds
+      updateGlobalPlayerState()
+    }
+  } else if (passiveSnapshot) {
+    restoreSnapshot()
+    const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload'
+    if (!reload) rememberPlaybackTab(false)
+    if (reload && currentMusic.value && !window.location.hash.startsWith('#play')) {
+      try {
+        const state = JSON.parse(localStorage.getItem('globalPlayerState') || 'null')
+        if (state?.isPlaying === true && sessionStorage.getItem(tabFlag) === '1') {
+          void switchToTrack(currentMusic.value, currentTime.value)
+        }
+      } catch { /* 损坏的播放记录不触发自动播放 */ }
     }
   }
+  window.addEventListener('playerSnapshotRequest', broadcastPlayerStateChange)
 
   playabilityTimer = window.setInterval(() => {
     void revalidateCurrentTrackPlayability()
@@ -1890,11 +2059,6 @@ onMounted(() => {
   // 加载播放模式
   loadPlaybackMode()
 
-  // 刷新页面后恢复已启用的服务端分离。
-  if (currentMusic.value && stemEnabled.value) {
-    prepareStemSeparation(currentMusic.value)
-  }
-  
   // 初始化媒体会话API
   initializeMediaSession()
 })
@@ -1971,24 +2135,13 @@ const initializeMediaSession = (music = null) => {
     try {
       // 设置媒体操作处理程序
       navigator.mediaSession.setActionHandler('play', () => {
-        if (audioPlayer.value && currentMusic.value) {
-          isPlaying.value = true
-          updateGlobalPlayerState()
-          resumeAudio()
-          // 调用play()来开始播放
-          safePlay(audioPlayer.value);
-        }
+        if (currentMusic.value && !isPlaying.value) togglePlayPause()
       })
-      
       navigator.mediaSession.setActionHandler('pause', () => {
-        if (audioPlayer.value && currentMusic.value) {
-          isPlaying.value = false
-          updateGlobalPlayerState()
-          // 立即暂停音频并静音，避免重音
-          pauseAudio()
-        }
+        if (previewSite) stopPreview()
+        else if (isPlaying.value) togglePlayPause()
       })
-      
+
       navigator.mediaSession.setActionHandler('previoustrack', () => {
         playPrevious()
       })
@@ -1997,18 +2150,9 @@ const initializeMediaSession = (music = null) => {
         playNext() // 手动点击，使用完整流程
       })
       
-      navigator.mediaSession.setActionHandler('seekbackward', () => {
-        if (audioPlayer.value) {
-          audioPlayer.value.currentTime = Math.max(audioPlayer.value.currentTime - 10, 0);
-        }
-      })
-      
-      navigator.mediaSession.setActionHandler('seekforward', () => {
-        if (audioPlayer.value) {
-          audioPlayer.value.currentTime = Math.min(audioPlayer.value.currentTime + 10, audioPlayer.value.duration);
-        }
-      })
-      
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekTo(currentTime.value - 10))
+      navigator.mediaSession.setActionHandler('seekforward', () => seekTo(currentTime.value + 10))
+
       // 设置当前播放的音乐元数据
       if (music || currentMusic.value) {
         updateMediaSessionMetadata(music || currentMusic.value)
@@ -2073,6 +2217,7 @@ const updateMediaSessionPositionState = () => {
 
 // Invalidate an old account's URLs and pending jobs before a new player mounts.
 function invalidateLfmlPlayer() {
+  action?.abort()
   if (lfmlInvalidated) return
   lfmlInvalidated = true
   audioSrcSeq++
@@ -2086,7 +2231,6 @@ function invalidateLfmlPlayer() {
   currentMusic.value = null
   playlist.value = []
   isPlaying.value = false
-  isFavorite.value = false
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = null
     navigator.mediaSession.playbackState = 'none'
@@ -2094,6 +2238,8 @@ function invalidateLfmlPlayer() {
 }
 // 组件卸载时移除事件监听
 onUnmounted(() => {
+  window.removeEventListener('qt-disconnected', disconnected)
+  window.removeEventListener('qt-reconnected', reconnected)
   invalidateLfmlPlayer()
   window.removeEventListener('neko-lfml-identity-changed', invalidateLfmlPlayer)
   abortStemJob()
@@ -2102,6 +2248,7 @@ onUnmounted(() => {
     window.clearInterval(playabilityTimer)
     playabilityTimer = null
   }
+  window.removeEventListener('playerSnapshotRequest', broadcastPlayerStateChange)
   window.removeEventListener('storage', handleStorageChange)
   window.removeEventListener('playerStateChange', handlePlayerStateChange)
   window.removeEventListener('forcePlay', handleForcePlay)
@@ -2408,7 +2555,6 @@ onUnmounted(() => {
 .gp-icon:focus-visible,
 .gp-play:focus-visible,
 .gp-track__cover:focus-visible,
-.gp-pop__item:focus-visible,
 .gp-pop__clear:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px var(--n-accent-soft);
@@ -2491,9 +2637,7 @@ onUnmounted(() => {
   opacity: 0.5;
 }
 
-/* 120×12 的「此刻」槽位：有歌词显示歌词，否则显示频谱。
-   ★ 两个子项都必须是确定宽度，否则尺寸会落到 <canvas> 的固有宽度上，
-     把整条播放条挤爆（见 SpectrumCanvas 内的说明）。 */
+/* 迷你歌词仅保留一个固定宽度的展示区。 */
 .gp-now__viz {
   flex: none;
   width: 120px;
@@ -2510,11 +2654,6 @@ onUnmounted(() => {
   font-size: var(--n-text-xs);
   line-height: 1;
   color: var(--n-text-muted);
-}
-
-.gp-now__spectrum {
-  flex: none;
-  width: 120px;
 }
 
 /* ===== 播放列表弹层 ===== */
@@ -2678,92 +2817,6 @@ onUnmounted(() => {
   cursor: default;
 }
 
-.gp-pop__list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--n-space-2);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.gp-pop__empty {
-  margin: 0;
-  padding: var(--n-space-6) var(--n-space-4);
-  text-align: center;
-  font-size: var(--n-text-sm);
-  color: var(--n-text-faint);
-}
-
-.gp-pop__item {
-  display: flex;
-  align-items: center;
-  gap: var(--n-space-3);
-  width: 100%;
-  padding: var(--n-space-2) var(--n-space-3);
-  border: 1px solid transparent;
-  border-radius: var(--n-radius-sm);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--n-duration-fast) var(--n-ease),
-    border-color var(--n-duration-fast) var(--n-ease);
-}
-
-@media (hover: hover) {
-  .gp-pop__item:hover {
-    background: var(--n-surface-hover);
-  }
-}
-
-.gp-pop__item.is-current {
-  background: var(--n-accent-soft);
-  border-color: var(--n-accent-line);
-}
-
-.gp-pop__idx {
-  flex: none;
-  width: 22px;
-  text-align: center;
-  font-size: var(--n-text-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--n-text-faint);
-  display: grid;
-  place-items: center;
-}
-
-.gp-pop__item.is-current .gp-pop__idx {
-  color: var(--n-accent);
-}
-
-.gp-pop__info {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.gp-pop__name {
-  font-size: var(--n-text-sm);
-  color: var(--n-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.gp-pop__item.is-current .gp-pop__name {
-  color: var(--n-accent-strong);
-}
-
-.gp-pop__artist {
-  font-size: var(--n-text-xs);
-  color: var(--n-text-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* 弹层动效：自下轻微上浮 */
 .gp-pop-enter-active,
 .gp-pop-leave-active {
@@ -2784,8 +2837,7 @@ onUnmounted(() => {
     width: 112px;
   }
 
-  .gp-now__viz,
-  .gp-now__spectrum {
+  .gp-now__viz {
     width: 92px;
   }
 }
@@ -2814,7 +2866,7 @@ onUnmounted(() => {
 
   /* 手机上收起次级操作：收藏与播放模式都在播放页里 */
   .gp-track__comment,
-  .gp-track__fav,
+  .gp-icon.gp-track__fav,
   .gp-mode {
     display: none;
   }
@@ -2862,8 +2914,7 @@ onUnmounted(() => {
   .gp-icon,
   .gp-play,
   .gp-track__cover,
-  .gp-pop,
-  .gp-pop__item {
+  .gp-pop {
     transition: none;
   }
 }
@@ -2952,5 +3003,43 @@ onUnmounted(() => {
     width: 44px;
     height: 44px;
   }
+}
+
+/* 三段式播放栏：中央保留时间与可拖动区域，窄屏释放歌曲标题空间。 */
+.gp-play { width:44px; height:44px; }
+.gp-volume { display:flex; align-items:center; }
+.gp-volume input { width:clamp(60px,6vw,104px); accent-color:var(--n-accent); cursor:pointer; }
+.gp-right { gap:var(--n-space-1); }
+.gp-now { order:-1; width:auto; }
+.gp-now__viz { display:none; }
+.gp-queue { width:min(380px,calc(100vw - 28px)); max-height:min(68dvh,640px); }
+.gp-seek__input:disabled { cursor:default; }
+.gp-seek__buffer { position:absolute; inset:0 auto 0 0; background:var(--n-line-strong); }
+.gp-seek__fill { position:relative; }
+.gp-seek:focus-within .gp-seek__track { outline:2px solid var(--n-accent); outline-offset:2px; }
+@media (min-width:1100px) {
+  .gp-grid { grid-template-columns:minmax(0,1fr) minmax(360px,34%) minmax(0,1fr); }
+  .gp-controls { justify-content:center; align-self:start; margin-top:3px; }
+  .gp-seek { left:calc(50% - min(12vw,180px)); right:calc(50% - min(12vw,180px)); top:auto; bottom:calc(6px + var(--n-safe-bottom)); transform:none; }
+  .gp-now__time { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(6px + var(--n-safe-bottom)); display:flex; justify-content:space-between; width:calc(min(24vw,360px) + 104px); line-height:14px; pointer-events:none; }
+  .gp-now__time i { display:none; }
+  .gp-now__viz { display:flex; }
+}
+@media (min-width:1100px) and (max-width:1280px) { .gp-right .gp-now__viz { display:none; } }
+@media (max-width:1099px) { .gp-expand { display:none; } }
+@media (max-width:900px) { .gp-volume { display:none; } }
+@media (max-width:560px) {
+  .gp-prev { display:none; }
+  .gp-grid { gap:2px; padding-inline:10px; }
+  .gp-controls { gap:2px; }
+  .gp-right { gap:0; }
+  .gp-pop { right:10px; max-height:calc(100dvh - 160px); overflow-y:auto; }
+}
+
+@media (max-width: 900px) {
+  /* 进度和曲目分行，拖动不会误触下面的播放按钮。 */
+  .gp-seek { height: 44px; transform: none; }
+  .gp-grid { padding-top: 44px; box-sizing: border-box; }
+  .gp-track__open, .gp-icon, .gp-icon.gp-track__fav { min-height: 44px; min-width: 44px; }
 }
 </style>

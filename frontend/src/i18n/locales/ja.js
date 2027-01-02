@@ -4,6 +4,46 @@
  * キーはバックエンドの名前空間に合わせています。未訳は zh-CN →（ja の場合は）en の順に回落します。
  */
 export default {
+  tide: {
+    "title": "雰囲気",
+    "original": "原色",
+    "rain": "夜雨",
+    "storm": "夕立",
+    "lake": "静かな湖",
+    "sun": "晴れ",
+    "dusk": "夕映え",
+    "motion": "動きを許可",
+    "drops": "全画面の水滴",
+    "spontaneous": "時々水滴を表示",
+    "glass": "ガラス効果",
+    "hint": "雨と嵐では再生画面全体に無音の雨粒が流れます。曲の一時停止に合わせて止まります。"
+  },
+  m07: {
+    "loadAudio": "試聴を読み込む",
+    "submitFailed": "送信状況を確認してください。",
+    "reset": "NekoAuth でパスワードを再設定してください。",
+    "returning": "{client} に戻ります",
+    "manual": "自動で開かない場合は下のボタンを押してください。",
+    "open": "NekoMusic を開く",
+    "reopen": "NekoMusic を再度開く",
+    "expired": "ログインリンクの期限切れ",
+    "again": "アプリに戻り再度ログインしてください。"
+  },
+  libraryUi: {
+    cloud: 'クラウド',
+    device: '端末のコピー',
+    checking: '本人確認中',
+    blocked: '本人確認ができないため個人データを非表示にしています',
+    grid: 'グリッド',
+    list: 'リスト',
+    filter: '読み込み済みのプレイリストを絞り込む',
+    sort: '名前順',
+    noMatch: '該当するプレイリストはありません',
+    expand: '説明を開く',
+    failed: 'お気に入りを読み込めません',
+    scope: '読み込み済みのプレイリストのみ表示',
+    importHere: 'このプレイリストに追加',
+  },
   common: {
     loadingApp: 'アプリを読み込んでいます…',
     needLogin: '先にログインしてください',
@@ -25,6 +65,21 @@ export default {
     play: '再生',
   },
 
+  workspace: {
+    navigation: '音楽メニュー',
+    discover: '見つける',
+    ranking: 'ランキング',
+    latest: '新着',
+    playlists: 'リスト',
+    favorites: 'お気に入り',
+    local: 'ローカルライブラリ',
+    import: 'LXMC を読み込む',
+    lyrics: '歌詞ツール',
+    upload: '音楽をアップロード',
+    back: '戻る',
+    forward: '進む',
+  },
+
   nav: {
     searchPlaceholder: '曲名・アーティスト・歌詞・曲 ID で検索',
     searchArtist: 'アーティスト：{artist}',
@@ -38,6 +93,7 @@ export default {
     avatarAlt: 'ユーザーアイコン',
     myPlaylists: 'マイプレイリスト',
     myFavorites: 'お気に入り',
+    logoutUnconfirmed: 'この端末のログイン情報を消去しました。サーバーのログアウトは未確認です。特に共有端末では、接続後に NekoAuth でログアウトを確認してください。',
     logout: 'ログアウト',
     login: 'ログイン',
     language: '言語',
@@ -121,6 +177,14 @@ export default {
   },
 
   home: {
+    discover: '音楽を見つける',
+    quietTitle: '静けさに耳を澄ませて。',
+    picked: '今の気分に',
+    featured: 'おすすめプレイリスト',
+    popular: '人気の曲',
+    newSongs: '新着の曲',
+    prevGroup: '前のグループ',
+    nextGroup: '次のグループ',
     title: 'ホーム',
     greetingNight: '夜更かしですね',
     greetingMorning: 'おはようございます',
@@ -281,6 +345,13 @@ export default {
     desc: '申し訳ありません。お探しのページは存在しないか、削除されました。',
   },
   player: {
+    volume: '音量',
+    spectrum: 'スペクトラム',
+    lyricsTab: '歌詞',
+    detailError: '詳細を読み込めません',
+    mediaError: '音声を読み込めません',
+    decodeError: '音声をデコードできません',
+
     dialogAria: '再生中',
     lyricsAria: '歌詞',
     collapse: '再生ページを閉じる',
@@ -336,6 +407,9 @@ export default {
     unfavoriteFailed: 'お気に入りを解除できませんでした',
     playlistAlreadyEmpty: '再生リストはすでに空です',
     playlistCleared: '再生リストをクリアしました',
+    previewDenied: 'テストサーバーが試聴を拒否しました（403）。管理者に権限の確認を依頼してください。',
+    playDenied: '再生が許可されていません',
+    playLimited: '再生リクエストが多すぎます。しばらくしてからお試しください。',
     playUrlFailed: '再生URLの取得に失敗しました。再試行してください',
     notPlayable: 'この曲は現在再生できません',
     modeListLoop: 'リストをリピート',

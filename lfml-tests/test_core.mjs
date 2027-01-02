@@ -16,6 +16,7 @@ function fakeStore() {
     async replace(s,section,items,ctx) {guard(ctx);const d=rows.get(key(s))||emptySnapshot(); const at=section+'At'; if(d[at]>ctx.startedAt)return false; d[section]=section==='favorites'?cleanFavorites(items):cleanPlaylists(items); d[at]=ctx.startedAt;rows.set(key(s),d);return true},
     async grant(s,g,ctx){guard(ctx);grants.set(key(s),g)},
     async purge(s,ctx){guard(ctx);grants.delete(key(s));rows.delete(key(s))},
+    async readDownloads(s,ctx) {return (await this.read(s,ctx)).downloads},
     async addDownload(s,item,ctx){guard(ctx);const d=rows.get(key(s))||emptySnapshot();d.downloads.unshift({...item,state:'initiated'});rows.set(key(s),d)},
     close(){},
   }
@@ -78,4 +79,245 @@ test('API requires server verified identity and rejects partial list',async()=>{
 })
 test('API saved and owned playlists retain order, reject partial details',async()=>{
  const ctx={token:'test',guard:()=>true,signal:new AbortController().signal};const map={'/api/user/playlists':{playlists:[{id:5,musicCount:2}]},'/api/user/favorite-playlists':{playlists:[{id:6,musicCount:1}]},'/api/user/playlist/music/5':{musicList:[tr(2),tr(2)],total:2},'/api/user/favorite-playlists/6':{music:[tr(3)]}};const api=createLibraryApi('https://example.test',async url=>new Response(JSON.stringify({success:true,...map[new URL(url).pathname]}),{status:200}));const result=await api.playlists(ctx);assert.deepEqual(result.map(p=>[p.kind,p.tracks.map(t=>t.id)]),[['owned',[2,2]],['favorite',[3]]]);map['/api/user/playlist/music/5']={musicList:[tr(2)],total:1};await assert.rejects(api.playlists(ctx),/Playlist changed/)
+})
+
+test('缺少组合信号的浏览器仍会超时，换号取消和超时可区分', async () => {
+  const original = AbortSignal.any
+  const clock = globalThis.setTimeout
+  const timers = []
+  try {
+    AbortSignal.any = undefined
+    globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return 0 }
+    const api = createLibraryApi('https://example.test', (_, {signal}) =>
+      new Promise((resolve,reject) => signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))))
+    const ctrl = new AbortController()
+    const ctx = {token:'test',guard:()=>true,signal:ctrl.signal}
+    const slow = api.verify(ctx)
+    assert.equal(timers[0]?.ms,15000)
+    timers[0].fn()
+    await assert.rejects(slow,{name:'TimeoutError'})
+    const switched = api.verify(ctx)
+    ctrl.abort()
+    await assert.rejects(switched,{name:'AbortError'})
+  } finally {
+    AbortSignal.any = original
+    globalThis.setTimeout = clock
+  }
+})
+
+test('资料库拒绝异常总数、分页标记和错误所有者，不将不完整响应视为空列表',async()=>{
+  const ctx={token:'fixture',ownerId:'101',guard:()=>true,signal:new AbortController().signal}
+  for (const extra of [{total:'2'},{total:-1},{hasMore:'true'},{total:0.5}]) {
+    const api=createLibraryApi('https://example.test',async()=>Response.json({success:true,favorites:[],...extra}))
+    await assert.rejects(api.favorites(ctx),/Incomplete/)
+  }
+  for(const row of [{id:7,userId:202},{id:7,userId:101,musicCount:'3'}]) {
+    const api=createLibraryApi('https://example.test',async url=>Response.json({success:true,
+      playlists:url.endsWith('/user/playlists')?[row]:[],musicList:[]}))
+    await assert.rejects(api.playlists(ctx),/Playlist/)
+  }
+})
+
+test('收藏快照回读期间确认的新变更必须重新同步', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  const read = f.store.read.bind(f.store)
+  let entered, release
+  const started = new Promise(resolve => { entered = resolve })
+  const resume = new Promise(resolve => { release = resolve })
+  f.store.read = async (...args) => {
+    const snapshot = await read(...args)
+    entered()
+    await resume
+    return snapshot
+  }
+  const observed = []
+  c.onChange = state => observed.push(state.data.favorites.map(track => track.id))
+  f.users.A.favorites = [tr(7)]
+  const pending = c.sync('favorites')
+  await started
+  f.users.A.favorites = [tr(8), tr(1)]
+  const changed = c.confirmedMutation('favorites', c.capture())
+  release()
+  await Promise.all([pending, changed])
+  assert.deepEqual(ids(c), [8, 1])
+  assert.deepEqual((await read(c.capture().scope)).favorites.map(track => track.id), [8, 1])
+  assert.equal(observed.some(list => list.includes(7)), false)
+})
+
+test('相同曲数的其他歌单详情不能覆盖当前歌单', async () => {
+  const ctx = {token:'test', guard:()=>true, signal:new AbortController().signal}
+  const api = createLibraryApi('https://example.test', async url => Response.json({
+    success:true, playlists:url.endsWith('/playlists') ? [{id:5,musicCount:1}] : [],
+    playlistId:6, musicList:[tr(3)]
+  }))
+  await assert.rejects(api.playlists(ctx), /Playlist detail mismatch/)
+})
+
+function holdNextSnapshot(store) {
+  const original = store.read
+  const entered = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  store.read = async (...args) => {
+    store.read = original
+    const snapshot = await original.apply(store, args)
+    entered.resolve()
+    await resume.promise
+    return snapshot
+  }
+  return { ready: entered.promise, release: resume.resolve }
+}
+
+test('歌单迟到的回读不回退刚确认的收藏和下载记录', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  const held = holdNextSnapshot(f.store)
+  const pending = c.sync('playlists')
+  await held.ready
+  f.users.A.favorites = [tr(8)]
+  await c.confirmedMutation('favorites', c.capture())
+  await c.recordDownload(c.captureDownload(), tr(8), 'test.wav')
+  held.release()
+  await pending
+  assert.deepEqual(ids(c), [8])
+  assert.deepEqual(c.state.data.downloads.map(d => d.track.id), [8])
+})
+
+test('下载记录回读晚到不覆盖后一次下载和已更新的歌单曲序', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  const held = holdNextSnapshot(f.store)
+  const pending = c.recordDownload(c.captureDownload(), tr(1), 'first.wav')
+  await held.ready
+  f.users.A.playlists[0].tracks = [tr(3), tr(3), tr(1)]
+  await c.confirmedMutation('playlists', c.capture())
+  await c.recordDownload(c.captureDownload(), tr(2), 'next.wav')
+  held.release()
+  await pending
+  assert.deepEqual(c.state.data.downloads.map(d => d.track.id), [2, 1])
+  assert.deepEqual(c.state.data.playlists[0].tracks.map(t => t.id), [3, 3, 1])
+})
+
+test('系统时间回拨后重开页面，云端确认的新收藏仍应生效并可离线保留', async () => {
+  const f = fixture(), c = f.ctrl
+  c.clock = () => 500000
+  await c.start()
+  await f.login('A')
+  c.stop()
+  const next = f.another()
+  await next.start()
+  f.users.A.favorites = [tr(9)]
+  assert.ok(await next.confirmedMutation('favorites', next.capture()))
+  assert.deepEqual(ids(next), [9])
+  await f.logout(true, next)
+  assert.deepEqual(ids(next), [9])
+})
+
+test('收藏写入已确认但刷新失败，恢复焦点时重试失败项，不重复同步正常歌单', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  f.users.A.favorites = [tr(6)]
+  f.failures.add('favorites')
+  await c.confirmedMutation('favorites', c.capture())
+  assert.deepEqual(ids(c), [1,2,3])
+  f.failures.clear()
+  f.calls.length = 0
+  await c.refreshIfStale()
+  assert.deepEqual(f.calls, [['favorites','A']])
+  assert.deepEqual(ids(c), [6])
+  assert.equal(c.state.error, '')
+})
+
+test('同一来源的重复歌单不能静默折叠，不同来源同 ID 优先保留自建歌单', async () => {
+  const ctx = {token:'test', ownerId:'101', guard:()=>true, signal:new AbortController().signal}
+  const row = {id:5, userId:101, musicCount:1}
+  const own = [row], saved = [row]
+  const api = createLibraryApi('https://example.test', async url => Response.json({
+    success:true, playlists:url.endsWith('/user/playlists') ? own : saved, playlistId:5, musicList:[tr(1)]
+  }))
+  assert.deepEqual((await api.playlists(ctx)).map(p => p.kind), ['owned'])
+  for (const list of [own, saved]) {
+    list.push({...row,id:'5'})
+    await assert.rejects(api.playlists(ctx), /Duplicate playlist/)
+    list.pop()
+  }
+})
+
+test('另一个标签的时间戳超前时，确认变更后只重拉列表，不重发写入', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  const other = f.another()
+  other.clock = () => 500000
+  await other.start()
+  f.users.A.favorites = [tr(7)]
+  f.calls.length = 0
+  assert.ok(await c.confirmedMutation('favorites', c.capture()))
+  assert.deepEqual(ids(c), [7])
+  assert.deepEqual(f.calls, [['favorites','A'], ['favorites','A']])
+})
+
+test('同步期间换号，旧下载和回读不应进入新账号', async () => {
+  const f = fixture(), c = f.ctrl
+  await c.start()
+  await f.login('A')
+  const held = holdNextSnapshot(f.store)
+  const pending = c.recordDownload(c.captureDownload(), tr(1), 'old.wav')
+  await held.ready
+  await f.login('B')
+  held.release()
+  await pending
+  assert.deepEqual(ids(c), [4,5])
+  assert.deepEqual(c.state.data.downloads, [])
+})
+
+test('休眠期间错过收藏和歌单通知，恢复时只补取变更且保留重复曲序', async () => {
+  const f = fixture(), a = f.ctrl, b = f.another()
+  await a.start()
+  await f.login('A')
+  await b.start()
+  f.users.A.favorites = [tr(9)]
+  f.users.A.playlists[0].tracks = [tr(5),tr(1),tr(5)]
+  await a.confirmedMutation('favorites', a.capture())
+  await a.confirmedMutation('playlists', a.capture())
+  f.calls.length = 0
+  await b.refreshIfStale()
+  await b.refreshIfStale()
+  assert.deepEqual(ids(b), [9])
+  assert.deepEqual(b.state.data.playlists[0].tracks.map(t => t.id), [5,1,5])
+  assert.deepEqual(f.calls, [['favorites','A'],['playlists','A']])
+})
+
+test('其他标签新增的下载记录能在恢复时同步，既不请求云端也不重新下载', async () => {
+  const f = fixture(), a = f.ctrl, b = f.another()
+  await a.start()
+  await f.login('A')
+  await b.start()
+  f.calls.length = 0
+  await a.recordDownload(a.captureDownload(), tr(9), 'first.wav')
+  await a.recordDownload(a.captureDownload(), tr(8), 'last.wav')
+  await b.refreshIfStale()
+  assert.deepEqual(b.state.data.downloads.map(d=>d.track.id), [8,9])
+  assert.deepEqual(f.calls, [])
+  assert.match(f.storage.get(a.revisionKey('downloads')), /^nonce-\d+$/)
+})
+
+test('其他标签删除全部收藏，恢复时按云端已确认的空列表更新，失败后仍允许重试', async () => {
+  const f = fixture(), a = f.ctrl, b = f.another()
+  await a.start()
+  await f.login('A')
+  await b.start()
+  f.users.A.favorites = []
+  await a.confirmedMutation('favorites', a.capture())
+  f.failures.add('favorites')
+  await b.refreshIfStale()
+  assert.deepEqual(ids(b), [1,2,3])
+  assert.equal(b.state.error, 'sync')
+  f.failures.clear()
+  await b.refreshIfStale()
+  assert.deepEqual(ids(b), [])
 })

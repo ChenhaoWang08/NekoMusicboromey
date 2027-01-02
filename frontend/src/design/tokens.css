@@ -5,7 +5,7 @@
  * 不允许在组件内硬编码颜色 / 间距 / 圆角 / 时长。
  *
  * 命名约定：--n-<类别>-<语义>[-<变体>]
- * 视觉基调：黑偏青 —— 近黑为底、青为唯一强调；形状语言为圆角矩形（去胶囊）。
+ * 用户界面以文档根的 data-quiet-tide 覆盖基础令牌，管理端继续使用已有主题。
  */
 
 :root {
@@ -182,5 +182,73 @@
     --n-player-height: 64px;
     /* 手机上内容区留白收紧一档 */
     --n-content-gutter: 16px;
+  }
+}
+
+/* 静潮 R4。挂在文档根上使 Teleport 的菜单和弹窗也能继承；后台保留原值。 */
+:root[data-quiet-tide] {
+  --n-bg: #101318;
+  --n-bg-soft: #141920;
+  --n-bg-elevated: #181d25;
+  --n-surface: var(--n-bg-elevated);
+  --n-surface-strong: var(--n-bg-elevated);
+  --n-surface-hover: #242c37;
+  --n-surface-active: #303a48;
+  --n-text: #f5f3ef;
+  --n-text-muted: #b5bdc9;
+  --n-text-faint: #9ba6b4;
+  --n-accent: #f0b56e;
+  --n-text-inverse: #20160c;
+  --n-line: #313a46;
+  --n-line-subtle: var(--n-line);
+  --n-line-strong: #647184;
+  --n-control-hover: #758497;
+  --n-danger: #ff9292;
+  --n-atmosphere-base: #17202a;
+  --n-atmosphere-deep: #10212b;
+  --n-atmosphere-teal: #365563;
+  --n-atmosphere-mist: #8da9b4;
+  --n-grain-opacity: .045;
+  --n-water-highlight-opacity: .10;
+  --n-shadow-glow: 0 0 0 3px var(--n-accent-soft);
+  --n-radius-control: var(--n-radius-sm);
+  --n-radius: var(--n-radius-sm);
+  --n-radius-lg: 16px;
+  --n-radius-xl: var(--n-radius-lg);
+  --n-content-gutter: var(--n-space-6);
+  --n-player-height: 5.25rem;
+  --n-duration-instant: 120ms;
+  --n-duration-fast: 150ms;
+  --n-duration: 200ms;
+  --n-duration-slow: 280ms;
+  --n-ease: cubic-bezier(.22, 1, .36, 1);
+  --n-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", var(--n-cjk, sans-serif), sans-serif;
+  --n-type-hero: 700 2.25rem/2.75rem var(--n-font-sans);
+  --n-type-page: 700 1.875rem/2.375rem var(--n-font-sans);
+  --n-type-section: 600 1.375rem/1.75rem var(--n-font-sans);
+  --n-type-title: 600 .9375rem/1.375rem var(--n-font-sans);
+  --n-type-caption: 400 .8125rem/1.25rem var(--n-font-sans);
+  --n-type-label: 500 .75rem/1.125rem var(--n-font-sans);
+  --n-leading-normal: 1.6;
+}
+:root:lang(zh-CN) { --n-cjk: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC"; }
+:root:lang(zh-TW) { --n-cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC"; }
+:root:lang(zh-HK) { --n-cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK"; }
+:root:lang(ja) { --n-cjk: "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP"; }
+:root:lang(ko) { --n-cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"; }
+
+@media (max-width: 900px) {
+  :root[data-quiet-tide] {
+    --n-content-gutter: var(--n-space-4);
+    --n-player-height: 4rem;
+  }
+}
+@media (max-width: 560px) {
+  :root[data-quiet-tide] {
+    --n-type-hero: 700 1.75rem/2.25rem var(--n-font-sans);
+    --n-type-page: 700 1.5rem/2rem var(--n-font-sans);
+    --n-type-section: 600 1.25rem/1.75rem var(--n-font-sans);
+    --n-text-base: 1rem;
+    --n-leading-normal: 1.5;
   }
 }

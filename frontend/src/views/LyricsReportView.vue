@@ -33,9 +33,10 @@
         </NCard>
       </template>
 
-      <NCard v-else-if="!music" pad="lg" class="state">
+      <NCard v-else-if="!music" pad="lg" class="state" role="alert">
         <NIcon name="circle-alert" :size="26" />
         <p>{{ $t('lyricsReport.musicMissing') }}</p>
+        <NButton icon="refresh" @click="load">{{ $t('common.retry') }}</NButton>
       </NCard>
 
       <template v-else-if="submittedId">
@@ -98,6 +99,12 @@
             </span>
           </div>
 
+          <div v-if="activeTab !== 'text' && !audioUrl" class="report-audio">
+            <p v-if="audioFailed" role="alert">{{ $t('player.decodeError') }}</p>
+            <NButton :loading="audioLoading" icon="play" @click="loadAudio">
+              {{ $t(audioFailed ? 'common.retry' : 'm07.loadAudio') }}
+            </NButton>
+          </div>
           <KaraokeTimingEditor
             v-if="activeTab === 'words'"
             :lines="lines"
@@ -205,13 +212,15 @@
 </template>
 
 <script setup>
+import { requestDeadline } from '@/utils/requestDeadline.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
+import { t } from '@/i18n'
+import { verifiedUser, getToken } from '@/utils/userStore.js'
 import { useAuth } from '@/composables/useAuth'
 import { openAuthDialog } from '@/composables/useAuthDialog'
 import { useToast } from '@/composables/useToast'
-import { getToken } from '@/utils/userStore.js'
 import { applyPageSeo, PRIVATE_ROBOTS } from '@/utils/seoMeta'
 import {
   buildNekoDocument,
@@ -234,7 +243,11 @@ const router = useRouter()
 const toast = useToast()
 const { isLoggedIn } = useAuth()
 
-const musicId = computed(() => Number(route.params.id))
+// 由外壳按路径重新挂载；卸载时只能保存本曲、本人的草稿。
+const musicId = ref(Number(route.params.id))
+const owner = verifiedUser()?.id
+let disposed = false
+const audioFailed = ref(false)
 const coverUrl = computed(() => musicCoverUrl(music.value || musicId.value))
 const audioUrl = ref('')
 const audioLoading = ref(false)
@@ -252,7 +265,7 @@ const lines = ref([])
 const note = ref('')
 const activeTab = ref('text')
 const draftSaved = ref(false)
-const draftKey = computed(() => `nekoLyricsReportDraft:${musicId.value}`)
+const draftKey = computed(() => `nekoLyricsReportDraft:${owner}:${musicId.value}`)
 const REPORT_DRAFT_VERSION = 4
 let lineSequence = 0
 let draftTimer = null
@@ -268,15 +281,18 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  disposed = true
   if (draftTimer) window.clearTimeout(draftTimer)
   saveDraft()
 })
 
 async function load() {
   loading.value = true
+  const deadline = requestDeadline(10000)
   try {
-    const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId.value}`)
+    const response = await fetch(`${API_CONFIG.BASE_URL}/api/music/info/${musicId.value}`, { signal: deadline.signal })
     const payload = await response.json().catch(() => ({}))
+    if (disposed) return
     if (!response.ok || !payload.success || !payload.data) {
       music.value = null
       return
@@ -288,7 +304,6 @@ async function load() {
     } else {
       lines.value = (initial.length ? initial : [emptyReportLine()]).map(withUid)
     }
-    loadAudio()
     applyPageSeo({
       title: `${payload.data.title} - 歌词报错 | Neko歌姬计划`,
       description: '协助修改歌词、添加翻译并完善逐字时间轴，提交后由管理员审核。',
@@ -299,6 +314,7 @@ async function load() {
   } catch {
     music.value = null
   } finally {
+    deadline.dispose()
     loading.value = false
   }
 }
@@ -324,6 +340,7 @@ function removeLine(index) {
 }
 
 function restoreDraft() {
+  if (owner == null || owner !== verifiedUser()?.id) return false
   try {
     const draft = JSON.parse(window.localStorage.getItem(draftKey.value) || 'null')
     if (!draft || !Array.isArray(draft.lines) || draft.lines.length === 0) return false
@@ -364,6 +381,7 @@ function scheduleDraftSave() {
 }
 
 function saveDraft() {
+  if (owner == null || owner !== verifiedUser()?.id) return
   if (loading.value || submittedId.value || !music.value || !lines.value.length) return
   try {
     window.localStorage.setItem(draftKey.value, JSON.stringify({
@@ -409,12 +427,15 @@ function isValidDraft(draft) {
 }
 
 async function loadAudio() {
+  if (audioLoading.value) return
+  audioFailed.value = false
   audioLoading.value = true
   audioUrl.value = ''
   try {
     audioUrl.value = await resolveMediaUrl(musicId.value)
+    audioFailed.value = !audioUrl.value
   } catch (error) {
-    toast.error(error.message || '音乐加载失败')
+    audioFailed.value = true
   } finally {
     audioLoading.value = false
   }
@@ -438,6 +459,10 @@ function backToSong() {
 
 async function submitReport() {
   if (submitting.value) return
+  if (owner == null || owner !== verifiedUser()?.id) {
+    toast.error(t('libraryUi.blocked'))
+    return
+  }
   if (!isLoggedIn.value) {
     openLogin()
     return
@@ -461,13 +486,17 @@ async function submitReport() {
     return
   }
 
+  const token = getToken()
+  const active = () => !disposed && token === getToken() && owner === verifiedUser()?.id
   submitting.value = true
+  const deadline = requestDeadline(30000)
   try {
     const response = await fetch(`${API_CONFIG.BASE_URL}/api/lyrics/reports`, {
       method: 'POST',
+      signal: deadline.signal,
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${getToken()}`,
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
         musicId: musicId.value,
@@ -476,11 +505,12 @@ async function submitReport() {
       }),
     })
     const payload = await response.json().catch(() => ({}))
+    if (!active()) return
     if (response.status === 401) {
       openLogin()
       return
     }
-    if (!response.ok || !payload.success) {
+    if (!response.ok || payload.success !== true || !Number.isSafeInteger(payload.data?.id) || payload.data.id <= 0) {
       throw new Error(payload.message || '提交失败')
     }
     submittedId.value = payload.data?.id
@@ -490,8 +520,9 @@ async function submitReport() {
       // 本地草稿清理失败不影响提交结果。
     }
   } catch (error) {
-    toast.error(error.message || '提交失败')
+    if (active()) toast.error(t('m07.submitFailed'))
   } finally {
+    deadline.dispose()
     submitting.value = false
   }
 }

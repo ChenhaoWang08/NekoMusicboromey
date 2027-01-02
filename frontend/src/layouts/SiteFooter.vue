@@ -32,8 +32,9 @@ const links = computed(() => [
   <footer class="site-footer">
     <div class="site-footer__inner">
       <div class="site-footer__info">
-        <p>
-          {{ $t('footer.icpLabel') }}<a href="https://beian.miit.gov.cn/#/Integrated/recordQuery">黔ICP备2026007098号</a>
+        <p class="site-footer__icp">
+          <span>{{ $t('footer.icpLabel') }}</span>
+          <a href="https://beian.miit.gov.cn/#/Integrated/recordQuery">黔ICP备2026007098号</a>
         </p>
         <p>
           {{ $t('footer.orgLabel') }}<a href="https://www.nekocore.cn/" class="site-footer__org">{{ $t('footer.orgName') }}</a>
@@ -80,7 +81,14 @@ const links = computed(() => [
 }
 
 .site-footer__info { min-width: 0; overflow-wrap: anywhere; }
-.site-footer__info a[href*="beian.miit.gov.cn"] { white-space: nowrap; }
+.site-footer__icp {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--n-space-1);
+}
+
+.site-footer__icp a { white-space: nowrap; }
 .site-footer__links { min-width:0; overflow-wrap:anywhere; }
 .site-footer__info p {
   margin: 0 0 var(--n-space-1);

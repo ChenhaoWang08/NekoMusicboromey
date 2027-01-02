@@ -40,25 +40,27 @@ const { lite } = useLiteMode()
 const lowFreqVolume = ref(undefined)
 
 let rafId = 0
-let visible = true
+let lastSample = -Infinity
 let reducedMotion = false
 let lastEmitted = -1
 
-function tick() {
+function tick(now) {
   rafId = 0
-  if (!visible || document.hidden || !ready.value) {
+  if (document.hidden || !ready.value) {
     lowFreqVolume.value = undefined
     return
   }
 
+  rafId = requestAnimationFrame(tick)
+  // 与背景的帧率匹配，高刷屏不重复读取同一画面所需的低频数据。
+  if (now - lastSample < 1000 / 30 - 1) return
+  lastSample = now
   const v = readBand(80, 120)
   // 阈值过滤：避免每帧都触发下游更新
   if (Math.abs(v - lastEmitted) > 0.02) {
     lastEmitted = v
     lowFreqVolume.value = v
   }
-
-  if (!reducedMotion) rafId = requestAnimationFrame(tick)
 }
 
 function start() {
@@ -68,6 +70,7 @@ function start() {
 }
 
 function stop() {
+  lastSample = -Infinity
   if (rafId) {
     cancelAnimationFrame(rafId)
     rafId = 0
@@ -90,7 +93,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibility)
 })
 
-// 静态背景、暂停和频谱模式不占用采样帧。
+// 静态背景和暂停不占用采样帧。
 watch([lite, ready, () => props.active, () => props.playing], () => {
   stop()
   lowFreqVolume.value = undefined

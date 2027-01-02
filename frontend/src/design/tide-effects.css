@@ -15,14 +15,6 @@
 [data-tide-scene=sun] { --tide-light:#edc47c; --tide-deep:#11242b; }
 [data-tide-scene=dusk] { --tide-light:#d58b6d; --tide-deep:#282133; }
 @media (forced-colors:none) {
-  :root:not([data-tide-scene=original]) [data-tide-area=home] .feature-panel {
-    --n-atmosphere-teal:color-mix(in srgb,var(--tide-light) 30%,transparent);
-    --n-atmosphere-deep:var(--tide-deep);
-  }
-  :root:not([data-tide-scene=original]) [data-tide-area] .global-player {
-    border-top-color:color-mix(in srgb,var(--tide-light) 38%,var(--n-line));
-    background-image:linear-gradient(100deg,color-mix(in srgb,var(--tide-light) 8%,transparent),transparent 58%);
-  }
   [data-tide-glass] .np .np__controls {
     border-radius:var(--n-radius-pill,32px);
     box-shadow:0 0 0 5px #10172247,0 -1px 0 6px #ffffff1f;

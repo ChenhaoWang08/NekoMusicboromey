@@ -75,6 +75,9 @@ watch(() => [props.active, props.still, analyser.ready.value, analyser.failed.va
   inset:0;
   z-index:1;
   overflow:hidden;
+}
+/* 仅独立预览使用底色，播放页只叠加局部反光。 */
+.weather.preview {
   background:radial-gradient(ellipse at -8% 40%,color-mix(in srgb,var(--tide-light) 45%,transparent),transparent 60%),
     linear-gradient(115deg,color-mix(in srgb,var(--tide-deep) 55%,transparent),transparent 78%);
 }

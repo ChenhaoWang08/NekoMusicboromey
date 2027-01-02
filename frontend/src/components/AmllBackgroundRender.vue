@@ -38,9 +38,9 @@ let renderer = null
 
 function syncMotion() {
   if (!renderer) return
-  // 暂停时不冻结画面，只把流动速度降到 0，避免“定格”显得像坏掉
+  // 静态模式允许封面加载和尺寸更新，过渡完成后停止连续绘制。
   renderer.setFlowSpeed(props.playing ? 1 : 0)
-  renderer.resume()
+  renderer.setStaticMode(!props.playing)
 }
 
 onMounted(() => {
@@ -60,6 +60,9 @@ onMounted(() => {
   el.style.display = 'block'
   hostRef.value.appendChild(el)
 
+  // 模糊背景无需按高分屏原生分辨率绘制，给频谱和透明视频留出余量。
+  renderer.setFPS(30)
+  renderer.setRenderScale(Math.min(0.75, 1 / (window.devicePixelRatio || 1)))
   if (props.album) renderer.setAlbum(props.album, false)
   renderer.setHasLyric(props.hasLyric)
   syncMotion()

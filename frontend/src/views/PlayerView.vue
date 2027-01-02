@@ -19,13 +19,13 @@
         <AlbumBackground
           v-if="currentMusic"
           :album="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
-          :playing="isPlaying"
+          :playing="dynamicAllowed"
           :has-lyric="parsedLyrics.length > 0"
-          :active="dynamicAllowed && !spectrumVisible && scene === 'original'"
+          :active="albumEnabled"
         />
         <div class="np__scrim" aria-hidden="true" />
-        <TideWeather v-if="scene !== 'original' && currentMusic"
-          :key="currentMusic.id + ':' + scene" :scene="scene" :still="lite || !motion || rainy"
+        <TideWeather v-if="scene !== 'original' && !rainy && currentMusic"
+          :key="currentMusic.id + ':' + scene" :scene="scene" :still="lite || !motion"
           :active="dynamicAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
         <!-- 透明雨片独立于 WebGL，切歌及切换雨势时保持同一时间轴。 -->
@@ -506,7 +506,9 @@ watch([() => currentMusic.value?.id, playbackAdvanced], ([id, playing], [previou
 const sceneVisible = computed(() => backgroundReady.value && visible.value && motion.value && !settingsOpen.value &&
   !closing.value && !resultOpen.value && !videoModalOpen.value && !commentsOpen.value)
 const filmAllowed = computed(() => sceneVisible.value && (isPlaying.value || !trackStarted.value))
-const visualsAllowed = computed(() => sceneVisible.value && !lite.value && !coverFailed.value)
+// 切换场景、暂停或打开面板时保留同一个封面渲染器，只暂停逐帧更新。
+const albumEnabled = computed(() => backgroundReady.value && motion.value && !lite.value && !coverFailed.value)
+const visualsAllowed = computed(() => sceneVisible.value && albumEnabled.value)
 const dynamicAllowed = computed(() => visualsAllowed.value && isPlaying.value)
 // 暂停只让频谱回落至基线，保留当前曲目的画布和布局。
 const spectrumVisible = computed(() => visualsAllowed.value && aligned.value && analyserReady.value && !analyserFailed.value)

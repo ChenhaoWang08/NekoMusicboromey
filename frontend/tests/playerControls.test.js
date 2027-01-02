@@ -263,6 +263,44 @@ test('沉浸页：等待另一首歌的详情时不显示正在播放的曲目�
   assert.equal(page.seekAllowed.value, false)
 })
 
+test('沉浸页：六种风格与频谱共享专辑背景，雨景仅叠加视频', async () => {
+  const { page, commands } = await detailEngine()
+  const view = source('views/PlayerView')
+  const album = view.match(/<AlbumBackground[^]*?\/>/)[0]
+  assert.match(album, /:active="albumEnabled"/)
+  assert.match(album, /:playing="dynamicAllowed"/)
+  assert.doesNotMatch(album, /scene|spectrum|:key=/)
+  assert.match(view, /<TideWeather v-if="scene !== 'original' && !rainy && currentMusic"/)
+  assert.equal(page.albumEnabled.value, false)
+  page.backgroundReady.value = true
+  for (const scene of ['original', 'rain', 'storm', 'lake', 'sun', 'dusk']) {
+    page.settingsOpen.value = true
+    page.chooseScene(scene, true)
+    assert.equal(page.albumEnabled.value, true)
+    assert.equal(page.dynamicAllowed.value, false)
+    page.settingsOpen.value = false
+    assert.equal(page.albumEnabled.value, true)
+    assert.equal(page.dynamicAllowed.value, true)
+    assert.equal(page.spectrumVisible.value, true)
+    assert.equal(page.rainy.value, scene === 'rain' || scene === 'storm')
+  }
+  globalThis.fullFixture.playback.isPlaying = false
+  assert.equal(page.albumEnabled.value, true)
+  assert.equal(page.dynamicAllowed.value, false)
+  assert.equal(page.spectrumVisible.value, true)
+  globalThis.fullFixture.playback.isPlaying = true
+  page.visible.value = false
+  assert.equal(page.albumEnabled.value, true)
+  assert.equal(page.dynamicAllowed.value, false)
+  page.visible.value = true
+  page.lite.value = true
+  assert.equal(page.albumEnabled.value, false)
+  page.lite.value = false
+  page.chooseScene('rain', false)
+  assert.equal(page.albumEnabled.value, false)
+  assert.deepEqual(commands, [])
+})
+
 test('沉浸页：频谱自动跟随当前曲目，保留雨景和设置入口，不触发点播', async () => {
   const { page, commands } = await detailEngine()
   const view = source('views/PlayerView')

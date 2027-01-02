@@ -149,20 +149,9 @@
             <label class="field__label" for="up-lang">{{ $t('upload.labelLang') }} <span class="req">*</span></label>
             <select id="up-lang" v-model="formData.language" class="select" required>
               <option value="" disabled>{{ $t('upload.langPlaceholder') }}</option>
-              <option value="中文">{{ $t('upload.langChinese') }}</option>
-              <option value="粤语">{{ $t('upload.langCantonese') }}</option>
-              <option value="上海语">{{ $t('upload.langShanghainese') }}</option>
-              <option value="闽南语">{{ $t('upload.langHokkien') }}</option>
-              <option value="英文">{{ $t('upload.langEnglish') }}</option>
-              <option value="日语">{{ $t('upload.langJapanese') }}</option>
-              <option value="韩语">{{ $t('upload.langKorean') }}</option>
-              <option value="法语">{{ $t('upload.langFrench') }}</option>
-              <option value="德语">{{ $t('upload.langGerman') }}</option>
-              <option value="俄语">{{ $t('upload.langRussian') }}</option>
-              <option value="西班牙语">{{ $t('upload.langSpanish') }}</option>
-              <option value="葡萄牙语">{{ $t('upload.langPortuguese') }}</option>
-              <option value="意大利语">{{ $t('upload.langItalian') }}</option>
-              <option value="纯音乐">{{ $t('upload.langInstrumental') }}</option>
+              <option v-for="option in songLanguages" :key="option.code" :value="option.code">
+                {{ $t(option.labelKey) }}
+              </option>
             </select>
           </div>
 
@@ -208,6 +197,7 @@
 <script setup>
 import { ref, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
+import { songLanguages } from '@/config/songLanguages.js'
 import API_CONFIG from '@/config/apiConfig.js'
 import { useToast } from '@/composables/useToast'
 import NIcon from '@/icons/NIcon.vue'

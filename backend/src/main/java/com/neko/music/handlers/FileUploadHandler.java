@@ -68,7 +68,7 @@ public class FileUploadHandler extends HttpServlet {
             String title = form.title;
             String artist = form.artist;
             String album = form.album;
-            String language = form.language;
+            String languageCode = form.language;
             String tags = form.tags;
             int duration = form.duration != null ? form.duration : 0;
             Integer uploadUserId = form.uploadUserId;
@@ -77,11 +77,12 @@ public class FileUploadHandler extends HttpServlet {
             
             // 验证必要字段
             if (title == null || title.trim().isEmpty() || artist == null || artist.trim().isEmpty() || 
-                language == null || language.trim().isEmpty()) {
+                languageCode == null || languageCode.isBlank()) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.music_fields_required"));
                 return;
             }
-            if (!SongLanguage.isValid(language)) {
+            String language = SongLanguage.fromUploadCode(languageCode);
+            if (language == null) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
                 return;
             }
@@ -224,7 +225,8 @@ public class FileUploadHandler extends HttpServlet {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("music.id_required"));
                 return;
             }
-            if (form.language != null && !SongLanguage.isValid(form.language)) {
+            String requestedLanguage = SongLanguage.fromUploadCode(form.language);
+            if (form.language != null && requestedLanguage == null) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
                 return;
             }
@@ -240,7 +242,7 @@ public class FileUploadHandler extends HttpServlet {
             String title = form.title != null ? form.title : currentMusic.getTitle();
             String artist = form.artist != null ? form.artist : currentMusic.getArtist();
             String album = form.album != null ? form.album : currentMusic.getAlbum();
-            String language = form.language != null ? form.language : currentMusic.getLanguage();
+            String language = requestedLanguage != null ? requestedLanguage : currentMusic.getLanguage();
             String tags = form.tags != null ? form.tags : currentMusic.getTags();
             int duration = form.duration != null ? form.duration : currentMusic.getDuration();
             Integer uploadUserId = form.uploadUserId != null ? form.uploadUserId : currentMusic.getUploadUserId();

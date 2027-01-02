@@ -12,6 +12,27 @@ public final class SongLanguage {
 
     private SongLanguage() {}
 
+    /** HTTP 上传只接受精确的小写代码，返回曲库语种名，非法值返回 null。 */
+    public static String fromUploadCode(String code) {
+        return switch (code) {
+            case "zh" -> "中文";
+            case "yue" -> "粤语";
+            case "wuu" -> "上海语";
+            case "nan" -> "闽南语";
+            case "en" -> "英文";
+            case "ja" -> "日语";
+            case "ko" -> "韩语";
+            case "fr" -> "法语";
+            case "de" -> "德语";
+            case "ru" -> "俄语";
+            case "es" -> "西班牙语";
+            case "pt" -> "葡萄牙语";
+            case "it" -> "意大利语";
+            case "zxx" -> "纯音乐";
+            case null, default -> null;
+        };
+    }
+
     public static boolean isValid(String value) {
         return value != null && PluginMusicIngest.LANGUAGES.contains(value);
     }

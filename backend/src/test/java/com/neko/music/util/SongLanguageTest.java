@@ -22,6 +22,23 @@ class SongLanguageTest {
     }
 
     @Test
+    void uploadCodesMapToStoredNamesOnly() {
+        List<String> codes = List.of("zh", "yue", "wuu", "nan", "en", "ja", "ko",
+                "fr", "de", "ru", "es", "pt", "it", "zxx");
+        List<String> names = codes.stream().map(SongLanguage::fromUploadCode).toList();
+        assertEquals(List.of("中文", "粤语", "上海语", "闽南语", "英文", "日语", "韩语",
+                "法语", "德语", "俄语", "西班牙语", "葡萄牙语", "意大利语", "纯音乐"), names);
+        for (String name : names) {
+            assertTrue(SongLanguage.isValid(name));
+            assertNull(SongLanguage.fromUploadCode(name));
+        }
+        assertNull(SongLanguage.fromUploadCode(null));
+        for (String invalid : List.of("", "YUE", "nan ", " zh", "zh-CN", "instrumental", "1", "other")) {
+            assertNull(SongLanguage.fromUploadCode(invalid), invalid);
+        }
+    }
+
+    @Test
     void infersFromDialectLabelsAndShortLyrics() {
         assertEquals("闽南语", SongLanguageInferer.infer("故乡（闽南语版）", "", "", ""));
         assertEquals("纯音乐", SongLanguageInferer.infer("Rain", "", "", "纯音乐，请欣赏"));

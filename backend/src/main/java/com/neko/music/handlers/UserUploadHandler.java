@@ -68,15 +68,21 @@ public class UserUploadHandler extends ApiServlet {
             // 获取表单数据
             String title = getPartString(request, "title");
             String artist = getPartString(request, "artist");
-            String language = getPartString(request, "language");
+            String languageCode = getPartString(request, "language");
             String tags = getPartString(request, "tags");
             String album = getPartString(request, "album");
             String durationStr = getPartString(request, "duration");
             String uploadUserIdStr = getPartString(request, "uploadUserId");
             
             // 验证必填字段
-            if (title == null || title.isEmpty() || artist == null || artist.isEmpty() || language == null || language.isEmpty()) {
+            if (title == null || title.isEmpty() || artist == null || artist.isEmpty() || languageCode == null || languageCode.isEmpty()) {
                 sendErrorResponse(response, 400, "upload.fields_required");
+                return;
+            }
+
+            String language = SongLanguage.fromUploadCode(languageCode);
+            if (language == null) {
+                sendErrorResponse(response, 400, "upload.language_invalid");
                 return;
             }
 
@@ -93,11 +99,6 @@ public class UserUploadHandler extends ApiServlet {
             else logger.info("歌手名不包含违禁词");
             if (album != null && !album.isEmpty() && SensitiveWordUtil.contains(album)) {
                 sendErrorResponse(response, 400, "upload.album_contains_banned");
-                return;
-            }
-            // 验证语言字段白名单
-            if (!SongLanguage.isValid(language)) {
-                sendErrorResponse(response, 400, "upload.language_invalid");
                 return;
             }
             if (tags != null && !tags.isEmpty() && SensitiveWordUtil.contains(tags)) {

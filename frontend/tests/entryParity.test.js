@@ -1,3 +1,4 @@
+import {songLanguages, songLanguageCode} from '../src/config/songLanguages.js'
 import {runInNewContext} from 'node:vm'
 import {createMemoryHistory,createRouter} from 'vue-router'
 import test from 'node:test'
@@ -267,9 +268,10 @@ test('上传成功后返回首页，拒绝、HTML、断网和换号不能误报�
     const messages=[]
     const state={ref,FormData,t:k=>k,disposed:false,uploading:ref(false),uploadProgress:ref(0),
       musicFile:ref(new Blob(['test'])),coverFile:ref(null),lyricsFile:ref(null),API_CONFIG:{BASE_URL:''},
-      formData:ref({title:'test',artist:'test',language:'en'}),localStorage:{getItem:()=>owner},
+      formData:ref({title:'test',artist:'test',language:'yue'}),localStorage:{getItem:()=>owner},
       router:{push:path=>{redirected=path}},setTimeout:f=>f(),showUploadNotice:kind=>messages.push(kind),
-      uploadWithProgress:async()=>{
+      uploadWithProgress:async(url,form)=>{
+        assert.equal(form.get('language'),'yue')
         if(mode==='offline') throw Error()
         if(mode==='switch') owner='B'
         return {status:mode==='denied'?403:200,responseText:mode==='html'?'<html>':'{"success":true}'}
@@ -315,4 +317,38 @@ test('歌词工具只应用最后一次选择，手动编辑和读取失败保�
   assert.equal(state.lyricsText.value,'edit')
   assert.equal(applied,1)
   assert.equal(errors,1)
+})
+
+test('语种下拉框显示本地化名称，后台编辑只提交变更的语种代码', async () => {
+  assert.deepEqual(songLanguages.map(option => option.code),
+    ['zh','yue','wuu','nan','en','ja','ko','fr','de','ru','es','pt','it','zxx'])
+  for (const locale of ['zh-CN','zh-HK','zh-TW','en','ja','ko']) {
+    const {default: messages} = await import('../src/i18n/locales/' + locale + '.js')
+    for (const {code, name, labelKey} of songLanguages) {
+      const label = messages.upload[labelKey.split('.')[1]]
+      assert.ok(label && label !== code)
+      assert.equal(songLanguageCode(name), code)
+    }
+  }
+  const view = 'admin/AdminMusic'
+  const state = {
+    songLanguageCode, editingMusic: ref(null), editOriginalMusic: ref(null), musicList: ref([]),
+    FormData, API_CONFIG: {BASE_URL:''}, localStorage: {getItem:()=>'token'},
+    toast: {success(){}, error:assert.fail},
+    fetch: async (_, options) => {
+      state.sent = options.body
+      return {json:async () => ({success:true})}
+    }
+  }
+  runInNewContext(section(view, 'const editMusic =', 'const closeEditModal =') +
+    section(view, 'const saveEdit =', 'const cancelEdit =') +
+    ';this.open=editMusic;this.save=saveEdit', state)
+  for (const changed of [false,true]) {
+    await state.open({id:1, language:'粤语'})
+    assert.equal(state.editingMusic.value.language, 'yue')
+    state.editingMusic.value.title = '新标题'
+    if (changed) state.editingMusic.value.language = 'nan'
+    await state.save()
+    assert.equal(state.sent.get('language'), changed ? 'nan' : null)
+  }
 })

@@ -21,16 +21,16 @@
           :album="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
           :playing="isPlaying"
           :has-lyric="parsedLyrics.length > 0"
-          :active="dynamicAllowed && !spectrum && scene === 'original'"
+          :active="dynamicAllowed && !spectrumActive && scene === 'original'"
         />
         <div class="np__scrim" aria-hidden="true" />
-        <TideWeather v-if="scene !== 'original' && currentMusic && !spectrum"
+        <TideWeather v-if="scene !== 'original' && currentMusic"
           :key="currentMusic.id + ':' + scene" :scene="scene" :still="lite || !motion || rainy"
           :active="dynamicAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
         <!-- 透明雨片独立于 WebGL，切歌及切换雨势时保持同一时间轴。 -->
         <RainFilm
-          v-if="currentMusic && rainy && motion && tide.drops && !spectrum"
+          v-if="currentMusic && rainy && motion && tide.drops"
           :storm="scene === 'storm'"
           :active="filmAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
@@ -57,20 +57,6 @@
             >
               <NIcon name="message" :size="18" />
               <span v-if="commentCount" class="np__comment-badge">{{ commentCount > 99 ? '99+' : commentCount }}</span>
-            </button>
-            <button
-              type="button"
-              class="np-icon np-icon--favorite"
-              :class="{ 'is-on': isFavorite }"
-              :disabled="!currentMusic || favoriteBusy"
-              :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
-              :title="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
-              @click="toggleFavorite"
-            >
-              <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="18" />
-              <span v-if="favoriteCount !== null" class="np-icon__count">
-                {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
-              </span>
             </button>
             <button
               type="button"
@@ -169,7 +155,7 @@
                 </p>
               </div>
 
-              <SpectrumCanvas v-if="dynamicAllowed && spectrum"
+              <SpectrumCanvas v-if="spectrumActive"
                 class="np__spectrum"
                 :bars="44"
                 :height="56"
@@ -214,9 +200,6 @@
               <button type="button" :aria-pressed="queueOpen" @click="queueOpen = true">
                 {{ $t('player.playlist') }} · {{ playback.playlist.length }}
               </button>
-              <button v-if="motion && !lite && analyserReady && !analyserFailed" type="button"
-                :aria-label="$t('player.spectrum')" :title="$t('player.spectrum')" :aria-pressed="spectrum"
-                @click="spectrum = !spectrum"><NIcon name="audio-lines" :size="18" /></button>
               <TideSettings compact @mode="chooseScene" @panel="settingsOpen = $event" />
             </nav>
             <PlayerQueue v-if="queueOpen" :tracks="playback.playlist" :current-id="playback.currentMusic?.id"
@@ -323,7 +306,21 @@
               <NIcon name="skip-forward" :size="22" />
             </button>
 
-            <span class="np__controls-spacer" aria-hidden="true" />
+            <button
+              type="button"
+              class="np-icon np-icon--lg np-icon--favorite"
+              :class="{ 'is-on': isFavorite }"
+              :aria-pressed="isFavorite"
+              :disabled="!currentMusic || favoriteBusy"
+              :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+              :title="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+              @click="toggleFavorite"
+            >
+              <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="20" />
+              <span v-if="favoriteCount !== null" class="np-icon__count">
+                {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
+              </span>
+            </button>
           </div>
         </footer>
 
@@ -487,7 +484,6 @@ const detailFailed = ref(false)
 const dialog = ref(null)
 const returnFocus = document.activeElement
 const commentsOpen = ref(false)
-const spectrum = ref(false)
 const scene = ref('original')
 const rainy = computed(() => scene.value === 'rain' || scene.value === 'storm')
 const motion = ref(true)
@@ -496,7 +492,6 @@ const lyricsBusy = ref(false)
 function chooseScene(name, enabled) {
   scene.value = name
   motion.value = enabled
-  if (!enabled || name !== 'original') spectrum.value = false
 }
 const visible = ref(!document.hidden)
 const seekAllowed = computed(() => aligned.value && playback.canSeek)
@@ -512,7 +507,7 @@ const sceneVisible = computed(() => backgroundReady.value && visible.value && mo
   !closing.value && !resultOpen.value && !videoModalOpen.value && !commentsOpen.value)
 const filmAllowed = computed(() => sceneVisible.value && (isPlaying.value || !trackStarted.value))
 const dynamicAllowed = computed(() => sceneVisible.value && isPlaying.value && !lite.value && !coverFailed.value)
-watch(analyserFailed, failed => { if (failed) spectrum.value = false })
+const spectrumActive = computed(() => dynamicAllowed.value && analyserReady.value && !analyserFailed.value)
 function syncVisibility() { visible.value = !document.hidden }
 function onDialogKey(event) {
   if (settingsOpen.value || closing.value || resultOpen.value || videoModalOpen.value || event.defaultPrevented || event.isComposing) return
@@ -1666,14 +1661,12 @@ watch(
   color: var(--n-accent);
 }
 
-.np-icon.np-icon--favorite {
-  width: auto;
-  min-width: 40px;
-  padding: 0 8px;
-  display: inline-flex;
+.np-icon--favorite {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .np-icon__count {
@@ -2035,10 +2028,6 @@ watch(
   cursor: default;
 }
 
-.np__controls-spacer {
-  width: 48px;
-}
-
 /* ===== 响应式 =====
    断点约定见 design/tokens.css：560 手机竖屏 / 900 平板 / 1200 桌面 */
 @media (max-width: 900px) {
@@ -2171,23 +2160,10 @@ watch(
     height: var(--n-tap-min);
   }
 
-  .np-icon.np-icon--favorite {
-    min-width: var(--n-tap-min);
-    padding: 0 6px;
-  }
-
   .np-play {
     width: 54px;
     height: 54px;
     margin: 0;
-  }
-
-  /* 保留右侧占位，并与循环模式键等宽（同为 --n-tap-min）。
-     否则左侧「模式+上一首」、右侧只有「下一首」，播放键会整体偏右，
-     不再落在屏幕中线。 */
-  .np__controls-spacer {
-    display: block;
-    width: var(--n-tap-min);
   }
 }
 

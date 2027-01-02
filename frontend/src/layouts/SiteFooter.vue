@@ -80,7 +80,7 @@ const links = computed(() => [
 }
 
 .site-footer__info { min-width: 0; overflow-wrap: anywhere; }
-.site-footer__info a[href*="beian.miit.gov.cn"] { display:inline-block; white-space:nowrap; }
+.site-footer__info a[href*="beian.miit.gov.cn"] { white-space: nowrap; }
 .site-footer__links { min-width:0; overflow-wrap:anywhere; }
 .site-footer__info p {
   margin: 0 0 var(--n-space-1);

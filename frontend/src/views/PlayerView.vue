@@ -60,20 +60,6 @@
             </button>
             <button
               type="button"
-              class="np-icon np-icon--favorite"
-              :class="{ 'is-on': isFavorite }"
-              :disabled="!currentMusic || favoriteBusy"
-              :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
-              :title="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
-              @click="toggleFavorite"
-            >
-              <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="18" />
-              <span v-if="favoriteCount !== null" class="np-icon__count">
-                {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
-              </span>
-            </button>
-            <button
-              type="button"
               class="np-icon"
               :disabled="!currentMusic"
               :aria-label="$t('player.reportLyrics')"
@@ -320,7 +306,21 @@
               <NIcon name="skip-forward" :size="22" />
             </button>
 
-            <span class="np__controls-spacer" aria-hidden="true" />
+            <button
+              type="button"
+              class="np-icon np-icon--lg np-icon--favorite"
+              :class="{ 'is-on': isFavorite }"
+              :aria-pressed="isFavorite"
+              :disabled="!currentMusic || favoriteBusy"
+              :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+              :title="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+              @click="toggleFavorite"
+            >
+              <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="20" />
+              <span v-if="favoriteCount !== null" class="np-icon__count">
+                {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
+              </span>
+            </button>
           </div>
         </footer>
 
@@ -1661,14 +1661,12 @@ watch(
   color: var(--n-accent);
 }
 
-.np-icon.np-icon--favorite {
-  width: auto;
-  min-width: 40px;
-  padding: 0 8px;
-  display: inline-flex;
+.np-icon--favorite {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .np-icon__count {
@@ -2030,10 +2028,6 @@ watch(
   cursor: default;
 }
 
-.np__controls-spacer {
-  width: 48px;
-}
-
 /* ===== 响应式 =====
    断点约定见 design/tokens.css：560 手机竖屏 / 900 平板 / 1200 桌面 */
 @media (max-width: 900px) {
@@ -2166,23 +2160,10 @@ watch(
     height: var(--n-tap-min);
   }
 
-  .np-icon.np-icon--favorite {
-    min-width: var(--n-tap-min);
-    padding: 0 6px;
-  }
-
   .np-play {
     width: 54px;
     height: 54px;
     margin: 0;
-  }
-
-  /* 保留右侧占位，并与循环模式键等宽（同为 --n-tap-min）。
-     否则左侧「模式+上一首」、右侧只有「下一首」，播放键会整体偏右，
-     不再落在屏幕中线。 */
-  .np__controls-spacer {
-    display: block;
-    width: var(--n-tap-min);
   }
 }
 

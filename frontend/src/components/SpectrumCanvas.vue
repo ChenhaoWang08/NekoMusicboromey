@@ -119,7 +119,7 @@ function draw() {
 
   ensureBuffers()
 
-  const hasData = readFloat(freqBuf)
+  const hasData = props.active && readFloat(freqBuf)
   let maxLevel = 0
 
   if (hasData) {

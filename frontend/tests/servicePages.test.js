@@ -156,15 +156,25 @@ test('旧浏览器的截止时间会中断慢请求，已完成请求清理计�
   assert.equal(done.signal.aborted,false)
 })
 
-test('会员同步：提示已切到 B 而本地令牌仍为 A 时不应用旧会员数据', async()=>{
-  globalThis.updated=[]
-  const api=await load(source('utils/userVip.js'))
-  globalThis.document={cookie:'nekoauth_session_hint=A'}
-  try {
-    globalThis.fetch=async()=>Response.json({success:true,isVip:true})
-    const pending=api.syncUserVipFromPlaylistsApi()
-    document.cookie='nekoauth_session_hint=B'
-    await pending
-    assert.equal(updated.length,0)
-  } finally { delete globalThis.document }
+test('会员同步：提示已切到 B 而本地令牌仍为 A 时不应用旧会员数据', async t => {
+  const api = await load(source('utils/userVip.js'))
+  const previousIdentity = identity
+  t.after(() => { identity = previousIdentity })
+  identity = 'A'
+  let hint = 'A'
+  // 只读模拟浏览器提供的会话提示，测试不写入 Cookie。
+  globalThis.document = { get cookie() { return 'nekoauth_session_hint=' + hint } }
+  t.after(() => { delete globalThis.document })
+  globalThis.updated = []
+  const fetchVip = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ success: true, isVip: true }))
+  const pending = api.syncUserVipFromPlaylistsApi()
+  assert.equal(fetchVip.mock.calls[0].arguments[1].headers.Authorization, 'A')
+  hint = 'B'
+  await pending
+  assert.equal(updated.length, 0)
+
+  hint = 'A'
+  await api.syncUserVipFromPlaylistsApi()
+  assert.deepEqual(updated, [{ isVip: true, vipExpiresAt: null }])
 })

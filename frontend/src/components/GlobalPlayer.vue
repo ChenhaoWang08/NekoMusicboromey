@@ -20,7 +20,7 @@
     </div>
 
     <div class="gp-grid">
-      <!-- 左：封面 + 曲名/歌手 + 收藏 -->
+      <!-- 左：封面 + 曲名/歌手 + 评论 -->
       <div class="gp-track">
         <!-- 封面与文字合成同一个按钮：手机上触摸目标更大（整块可点开播放页） -->
         <button
@@ -65,24 +65,9 @@
             {{ commentCount > 99 ? '99+' : commentCount }}
           </span>
         </button>
-
-        <button
-          type="button"
-          class="gp-icon gp-track__fav"
-          :class="{ 'is-on': isFavorite }"
-          :disabled="!currentMusic || favoriteBusy"
-          :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
-          :aria-pressed="isFavorite"
-          @click="toggleFavorite"
-        >
-          <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="17" />
-          <span v-if="favoriteCount !== null" class="gp-track__fav-count">
-            {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
-          </span>
-        </button>
       </div>
 
-      <!-- 中：播放控制 -->
+      <!-- 中：播放控制 + 收藏 -->
       <div class="gp-controls">
         <button
           type="button"
@@ -124,6 +109,21 @@
           @click="playNext()"
         >
           <NIcon name="skip-forward" :size="20" />
+        </button>
+
+        <button
+          type="button"
+          class="gp-icon gp-icon--lg gp-favorite"
+          :class="{ 'is-on': isFavorite }"
+          :disabled="!currentMusic || favoriteBusy"
+          :aria-label="isFavorite ? $t('track.unfavorite') : $t('track.favorite')"
+          :aria-pressed="isFavorite"
+          @click="toggleFavorite"
+        >
+          <NIcon :name="isFavorite ? 'heart' : 'heart-off'" :size="18" />
+          <span v-if="favoriteCount !== null" class="gp-favorite__count">
+            {{ favoriteCount > 9999 ? '9999+' : favoriteCount }}
+          </span>
         </button>
       </div>
 
@@ -2371,7 +2371,7 @@ onUnmounted(() => {
   padding: 0 var(--n-space-5);
 }
 
-/* ===== 左：封面 + 信息 + 收藏 ===== */
+/* ===== 左：封面 + 信息 + 评论 ===== */
 .gp-track {
   display: flex;
   align-items: center;
@@ -2420,18 +2420,15 @@ onUnmounted(() => {
   }
 }
 
-.gp-icon.gp-track__fav {
-  flex: none;
+.gp-icon.gp-favorite {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: auto;
-  min-width: 36px;
-  padding: 0 var(--n-space-2);
-  gap: 4px;
+  gap: 2px;
 }
 
-.gp-track__fav-count {
+.gp-favorite__count {
   font-size: 11px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -2500,7 +2497,7 @@ onUnmounted(() => {
   font-weight: var(--n-weight-normal);
 }
 
-/* ===== 中：播放控制 ===== */
+/* ===== 中：播放控制 + 收藏 ===== */
 .gp-controls {
   display: flex;
   align-items: center;
@@ -2869,7 +2866,7 @@ onUnmounted(() => {
 
   /* 手机上收起次级操作：收藏与播放模式都在播放页里 */
   .gp-track__comment,
-  .gp-icon.gp-track__fav,
+  .gp-icon.gp-favorite,
   .gp-mode {
     display: none;
   }
@@ -3041,6 +3038,6 @@ onUnmounted(() => {
   /* 进度和曲目分行，拖动不会误触下面的播放按钮。 */
   .gp-seek { height: 44px; transform: none; }
   .gp-grid { padding-top: 44px; box-sizing: border-box; }
-  .gp-track__open, .gp-icon, .gp-icon.gp-track__fav { min-height: 44px; min-width: 44px; }
+  .gp-track__open, .gp-icon { min-height: 44px; min-width: 44px; }
 }
 </style>

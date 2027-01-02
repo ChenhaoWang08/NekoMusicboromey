@@ -15,10 +15,6 @@
 [data-tide-scene=sun] { --tide-light:#edc47c; --tide-deep:#11242b; }
 [data-tide-scene=dusk] { --tide-light:#d58b6d; --tide-deep:#282133; }
 @media (forced-colors:none) {
-  [data-tide-glass] .np .np__controls {
-    border-radius:var(--n-radius-pill,32px);
-    box-shadow:0 0 0 5px #10172247,0 -1px 0 6px #ffffff1f;
-  }
   [data-tide-glass] [data-tide-area] .gp-queue {
     box-shadow:inset 0 1px #ffffff24,0 14px 42px #03091566;
     border:1px solid var(--n-line);

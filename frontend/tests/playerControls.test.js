@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse, compileScript } from 'vue/compiler-sfc'
-import { createSSRApp, createRenderer, nextTick, markRaw } from 'vue'
+import { createSSRApp, createRenderer, nextTick, markRaw, reactive } from 'vue'
 import { isPlaybackShortcut, playerGain, cycleFocus } from '../src/utils/playerControls.js'
 
 const source = name => readFileSync(new URL('../src/' + name + '.vue', import.meta.url), 'utf8')
@@ -189,7 +189,7 @@ async function detailEngine() {
   const { descriptor } = parse(source('views/PlayerView'))
   const commands = []
   globalThis.document = { hidden:false, activeElement:null }
-  globalThis.fullFixture = { playback:{ currentMusic:track(4855), isPlaying:true, currentTime:8, duration:35, canSeek:true },
+  globalThis.fullFixture = { playback:reactive({ currentMusic:track(4855), isPlaying:true, currentTime:8, duration:35, canSeek:true }),
     sendPlayerCommand:(...args) => commands.push(args) }
   const mock = url(`
     import { ref } from '${import.meta.resolve('vue')}'
@@ -261,6 +261,30 @@ test('沉浸页：等待另一首歌的详情时不显示正在播放的曲目�
   assert.equal(page.currentTime.value, 0)
   assert.equal(page.isPlaying.value, false)
   assert.equal(page.seekAllowed.value, false)
+})
+
+test('沉浸页：频谱自动跟随当前曲目，保留雨景和设置入口，不触发点播', async () => {
+  const { page, commands } = await detailEngine()
+  const view = source('views/PlayerView')
+  assert.doesNotMatch(view, /player\.spectrum|audio-lines/)
+  assert.match(view, /<SpectrumCanvas v-if="spectrumActive"/)
+  assert.match(view, /<TideSettings compact/)
+  page.backgroundReady.value = true
+  assert.equal(page.spectrumActive.value, true)
+  globalThis.fullFixture.playback.isPlaying = false
+  assert.equal(page.spectrumActive.value, false)
+  globalThis.fullFixture.playback.isPlaying = true
+  assert.equal(page.spectrumActive.value, true)
+  page.chooseScene('rain', true)
+  assert.equal(page.spectrumActive.value, true)
+  assert.doesNotMatch(view, /<RainFilm[^>]*spectrum/i)
+  page.visible.value = false
+  assert.equal(page.spectrumActive.value, false)
+  page.visible.value = true
+  assert.equal(page.spectrumActive.value, true)
+  page.currentMusic.value = track(69465)
+  assert.equal(page.spectrumActive.value, false)
+  assert.deepEqual(commands, [])
 })
 
 test('沉浸页：展开收起不重新点播，歌词定位与画面开关不会生成第二条媒体流', async () => {

@@ -21,16 +21,16 @@
           :album="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
           :playing="isPlaying"
           :has-lyric="parsedLyrics.length > 0"
-          :active="dynamicAllowed && !spectrum && scene === 'original'"
+          :active="dynamicAllowed && !spectrumActive && scene === 'original'"
         />
         <div class="np__scrim" aria-hidden="true" />
-        <TideWeather v-if="scene !== 'original' && currentMusic && !spectrum"
+        <TideWeather v-if="scene !== 'original' && currentMusic"
           :key="currentMusic.id + ':' + scene" :scene="scene" :still="lite || !motion || rainy"
           :active="dynamicAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
         <!-- 透明雨片独立于 WebGL，切歌及切换雨势时保持同一时间轴。 -->
         <RainFilm
-          v-if="currentMusic && rainy && motion && tide.drops && !spectrum"
+          v-if="currentMusic && rainy && motion && tide.drops"
           :storm="scene === 'storm'"
           :active="filmAllowed && !queueOpen && !lyricsBusy && !dragging" />
 
@@ -169,7 +169,7 @@
                 </p>
               </div>
 
-              <SpectrumCanvas v-if="dynamicAllowed && spectrum"
+              <SpectrumCanvas v-if="spectrumActive"
                 class="np__spectrum"
                 :bars="44"
                 :height="56"
@@ -214,9 +214,6 @@
               <button type="button" :aria-pressed="queueOpen" @click="queueOpen = true">
                 {{ $t('player.playlist') }} · {{ playback.playlist.length }}
               </button>
-              <button v-if="motion && !lite && analyserReady && !analyserFailed" type="button"
-                :aria-label="$t('player.spectrum')" :title="$t('player.spectrum')" :aria-pressed="spectrum"
-                @click="spectrum = !spectrum"><NIcon name="audio-lines" :size="18" /></button>
               <TideSettings compact @mode="chooseScene" @panel="settingsOpen = $event" />
             </nav>
             <PlayerQueue v-if="queueOpen" :tracks="playback.playlist" :current-id="playback.currentMusic?.id"
@@ -487,7 +484,6 @@ const detailFailed = ref(false)
 const dialog = ref(null)
 const returnFocus = document.activeElement
 const commentsOpen = ref(false)
-const spectrum = ref(false)
 const scene = ref('original')
 const rainy = computed(() => scene.value === 'rain' || scene.value === 'storm')
 const motion = ref(true)
@@ -496,7 +492,6 @@ const lyricsBusy = ref(false)
 function chooseScene(name, enabled) {
   scene.value = name
   motion.value = enabled
-  if (!enabled || name !== 'original') spectrum.value = false
 }
 const visible = ref(!document.hidden)
 const seekAllowed = computed(() => aligned.value && playback.canSeek)
@@ -512,7 +507,7 @@ const sceneVisible = computed(() => backgroundReady.value && visible.value && mo
   !closing.value && !resultOpen.value && !videoModalOpen.value && !commentsOpen.value)
 const filmAllowed = computed(() => sceneVisible.value && (isPlaying.value || !trackStarted.value))
 const dynamicAllowed = computed(() => sceneVisible.value && isPlaying.value && !lite.value && !coverFailed.value)
-watch(analyserFailed, failed => { if (failed) spectrum.value = false })
+const spectrumActive = computed(() => dynamicAllowed.value && analyserReady.value && !analyserFailed.value)
 function syncVisibility() { visible.value = !document.hidden }
 function onDialogKey(event) {
   if (settingsOpen.value || closing.value || resultOpen.value || videoModalOpen.value || event.defaultPrevented || event.isComposing) return

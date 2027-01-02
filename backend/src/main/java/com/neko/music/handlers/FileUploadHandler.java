@@ -1,5 +1,6 @@
 package com.neko.music.handlers;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.util.HandlerResponses;
 
 import com.neko.music.model.ErrorResponse;
@@ -78,6 +79,10 @@ public class FileUploadHandler extends HttpServlet {
             if (title == null || title.trim().isEmpty() || artist == null || artist.trim().isEmpty() || 
                 language == null || language.trim().isEmpty()) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.music_fields_required"));
+                return;
+            }
+            if (!SongLanguage.isValid(language)) {
+                HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
                 return;
             }
 
@@ -217,6 +222,10 @@ public class FileUploadHandler extends HttpServlet {
             Integer id = form.id;
             if (id == null) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("music.id_required"));
+                return;
+            }
+            if (form.language != null && !SongLanguage.isValid(form.language)) {
+                HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
                 return;
             }
 
@@ -546,7 +555,7 @@ public class FileUploadHandler extends HttpServlet {
             return MusicIngestSupport.insertMusicRow(conn, title, artist,
                     album != null ? album : "未知专辑",
                     album,
-                    language != null ? language : "未知语言",
+                    language,
                     tags != null ? tags : "",
                     duration, validUploadUserId, fileFormat,
                     "music.add_failed", "获取新音乐ID失败");

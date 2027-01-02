@@ -1,16 +1,28 @@
 package com.neko.music.plugin.runtime;
 
+import com.neko.music.plugin.api.PluginMusicIngest;
 import com.neko.music.util.LrcValidator;
 import com.neko.music.util.NekoLyrics;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PluginMusicIngestImplTest {
+
+    @Test
+    void rejectsInvalidLanguageBeforeFileOrDatabaseAccess() throws Exception {
+        var ingest = new PluginMusicIngestImpl(null, null, null);
+        for (String language : new String[]{null, "", "未知语言", "1", "中文喵"}) {
+            var request = new PluginMusicIngest.Request(Path.of("audio.mp3"), null, "标题", "歌手",
+                    null, language, null, 60, null, false, "", "lrc");
+            assertTrue(ingest.ingest(request).isEmpty());
+        }
+    }
 
     @Test
     void richLyricsAreConvertedToValidatedLrcBeforeIngest() {

@@ -1,6 +1,7 @@
 package com.neko.music.plugin.api;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -10,7 +11,11 @@ import java.util.Optional;
  */
 public interface PluginMusicIngest {
 
-    /** 入库请求。路径必须指向插件可读的普通文件。 */
+    /** 入库时允许的歌曲语种。 */
+    List<String> LANGUAGES = List.of(
+            "中文", "粤语", "上海语", "闽南语", "英文", "日语", "韩语", "法语", "德语", "俄语", "西班牙语", "葡萄牙语", "意大利语", "纯音乐");
+
+    /** 入库请求。路径必须指向插件可读的普通文件，language 必须取自 {@link #LANGUAGES}。 */
     record Request(
             Path audioFile,
             Path coverFile,
@@ -40,7 +45,7 @@ public interface PluginMusicIngest {
     /**
      * 入库一首曲目。
      *
-     * @return 新入库或站内已存在曲目；被内容规则拒绝或无法入库时返回空
+     * @return 新入库或站内已存在曲目；语种无效、被内容规则拒绝或无法入库时返回空
      */
     Optional<Result> ingest(Request request) throws Exception;
 

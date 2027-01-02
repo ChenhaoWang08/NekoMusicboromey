@@ -1,5 +1,6 @@
 package com.neko.music.handlers;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.util.HandlerResponses;
 import com.neko.music.util.MusicPinyinColumns;
 
@@ -248,6 +249,10 @@ public class MusicManagementHandler extends HttpServlet {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.music_fields_required"));
                 return;
             }
+            if (!SongLanguage.isValid(addRequest.language())) {
+                HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
+                return;
+            }
 
             int id;
             try (Connection conn = Main.getDatabaseManager().getConnection()) {
@@ -257,7 +262,7 @@ public class MusicManagementHandler extends HttpServlet {
                     stmt.setString(2, addRequest.artist());
                     stmt.setString(3, addRequest.album() != null ? addRequest.album() : "未知专辑");
                     stmt.setInt(4, addRequest.duration() != null ? addRequest.duration() : 0);
-                    stmt.setString(5, addRequest.language() != null ? addRequest.language() : "未知语言");
+                    stmt.setString(5, addRequest.language());
                     stmt.setString(6, addRequest.tags() != null ? addRequest.tags() : "");
                     // 使用NULL而不是0以避免外键约束问题
                     stmt.setObject(7, null);
@@ -317,6 +322,10 @@ public class MusicManagementHandler extends HttpServlet {
 
             if (editRequest.id() == null) {
                 HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("music.id_required"));
+                return;
+            }
+            if (editRequest.language() != null && !SongLanguage.isValid(editRequest.language())) {
+                HandlerResponses.writeJson(response, HttpStatus.BAD_REQUEST_400, new ErrorResponse("upload.language_invalid"));
                 return;
             }
 

@@ -1,5 +1,6 @@
 package com.neko.music.service;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.Main;
 import com.neko.music.util.AudioMediaProbe;
 import com.neko.music.util.LrcValidator;
@@ -94,7 +95,9 @@ public class AdminMusicIngestService {
             boolean exactTitleOnly
     ) throws IOException, SQLException {
         String albumVal = album == null || album.isBlank() ? "未知专辑" : album.trim();
-        String lang = language == null || language.isBlank() ? "未知语言" : language.trim();
+        if (!SongLanguage.isValid(language)) {
+            return Optional.empty();
+        }
         String tagVal = tags == null ? "" : tags.trim();
 
         Optional<IngestedMusic> duplicate = exactTitleOnly
@@ -132,7 +135,7 @@ public class AdminMusicIngestService {
         int musicId = 0;
         String musicRelPath = null;
         try {
-            musicId = insertMusicToDatabase(title, artist, albumVal, lang, tagVal, duration, uploadUserId, fileFormat);
+            musicId = insertMusicToDatabase(title, artist, albumVal, language, tagVal, duration, uploadUserId, fileFormat);
             musicRelPath = MusicAssetLocator.AUDIO_REL_DIR + File.separator + musicId + "." + fileFormat;
             Path musicDest = Paths.get(musicRelPath);
             TempAudioSpool.commitReplace(musicTemp, musicDest);

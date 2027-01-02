@@ -1,6 +1,7 @@
 package com.neko.music.plugin.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.neko.music.plugin.api.PluginException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -12,6 +13,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PluginManagerTest {
@@ -45,13 +47,27 @@ class PluginManagerTest {
         }
     }
 
+    @Test
+    void rejectsMissingOrUnsupportedApiVersion() throws Exception {
+        for (String manifest : new String[]{"{}", "{\"apiVersion\":1}", "{\"apiVersion\":2.5}"}) {
+            Path jar = tempDir.resolve("invalid.jar");
+            try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+                out.putNextEntry(new JarEntry(PluginDescriptor.DESCRIPTOR_ENTRY));
+                out.write(manifest.getBytes(StandardCharsets.UTF_8));
+            }
+            PluginException error = assertThrows(PluginException.class,
+                    () -> PluginDescriptor.read(jar, new ObjectMapper()));
+            assertTrue(error.getMessage().contains("API 版本"));
+        }
+    }
+
     private Path createPluginJar() throws Exception {
         Path jar = tempDir.resolve("demo.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
             out.putNextEntry(new JarEntry(PluginDescriptor.DESCRIPTOR_ENTRY));
             out.write("""
                     {
-                      "apiVersion": 1,
+                      "apiVersion": 2,
                       "id": "demo",
                       "name": "Demo",
                       "version": "1.0.0",

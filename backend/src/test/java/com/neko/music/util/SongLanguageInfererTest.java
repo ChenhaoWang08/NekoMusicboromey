@@ -1,5 +1,6 @@
 package com.neko.music.util;
 
+import com.neko.music.plugin.api.SongLanguageInferer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;

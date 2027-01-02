@@ -1,20 +1,33 @@
-package com.neko.music.util;
+package com.neko.music.plugin.api;
 
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * 从歌曲元数据文本推断语种（网易云 API 不提供 language 字段）。
- * 返回值与前台/上传白名单一致：中文、粤语、上海语、英文、日语、韩语、法语、德语、俄语、纯音乐。
+ * 返回 {@link PluginMusicIngest#LANGUAGES} 中的一个值，结果仅为估计。
  */
 public final class SongLanguageInferer {
 
     private static final Pattern INSTRUMENTAL_HINT = Pattern.compile(
-            "(?i)(instrumental|inst\\.?|off\\s*vocal|acoustic\\s*version|伴奏|纯音乐|器乐|钢琴曲|交响曲|symphony|sonata|no\\s*vocal)");
+            "(?i)(instrumental|\\binst\\b\\.?|off\\s*vocal|伴奏|纯音乐|器乐|钢琴曲|交响曲|symphony|sonata|no\\s*vocal)");
     private static final Pattern CANTONESE_HINT = Pattern.compile(
-            "(粤语|广东话|cantonese|hmong)", Pattern.CASE_INSENSITIVE);
+            "(粤语|广东话|cantonese)", Pattern.CASE_INSENSITIVE);
     private static final Pattern SHANGHAINESE_HINT = Pattern.compile(
-            "(上海话|沪语|shanghainese)", Pattern.CASE_INSENSITIVE);
+            "(上海话|上海语|沪语|shanghainese)", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern HOKKIEN_HINT = Pattern.compile(
+            "(闽南语|閩南語|台语版|台語版|hokkien)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LRC_TIME = Pattern.compile("^(?:\\[[0-9:.]+\\]|<[0-9:.]+)++");
+
+    private static final Map<String, Set<String>> LANGUAGE_HINTS = Map.of(
+            "法语", Set.of("je", "une", "les", "des", "pas", "pour", "dans", "est", "avec", "mon", "nous", "vous", "suis"),
+            "德语", Set.of("ich", "du", "und", "nicht", "der", "das", "ist", "ein", "eine", "mich", "dich", "wir", "mein", "mit"),
+            "西班牙语", Set.of("yo", "eres", "una", "las", "los", "ella", "por", "para", "quiero", "con", "del", "pero", "estoy"),
+            "葡萄牙语", Set.of("eu", "você", "uma", "não", "meu", "minha", "com", "quero", "ela", "estou", "seu", "pra", "são"),
+            "意大利语", Set.of("io", "sei", "sono", "della", "gli", "che", "mio", "mia", "anche", "voglio", "per", "più", "nel"));
 
     private SongLanguageInferer() {
     }
@@ -23,7 +36,8 @@ public final class SongLanguageInferer {
         String combined = joinNonBlank(title, artist, album);
         String lrc = lrcSample == null ? "" : lrcSample;
 
-        if (isInstrumental(combined, lrc)) {
+        if (INSTRUMENTAL_HINT.matcher(combined).find() || lrc.contains("纯音乐,请")
+                || lrc.contains("纯音乐，请") || lrc.contains("没有填词的纯音乐")) {
             return "纯音乐";
         }
         if (CANTONESE_HINT.matcher(combined).find()) {
@@ -33,7 +47,12 @@ public final class SongLanguageInferer {
             return "上海语";
         }
 
-        ScriptStats stats = analyzeScripts(combined + "\n" + stripLrcMeta(lrc));
+        if (HOKKIEN_HINT.matcher(combined).find()) {
+            return "闽南语";
+        }
+
+        String body = stripLrcMeta(lrc);
+        ScriptStats stats = analyzeScripts(combined + "\n" + body);
         if (stats.totalLetters == 0) {
             return "中文";
         }
@@ -57,13 +76,23 @@ public final class SongLanguageInferer {
             return "中文";
         }
         if (latin >= 0.35) {
-            if (looksFrench(combined)) {
-                return "法语";
+            String sample = body.isBlank() ? combined : body;
+            String[] words = sample.toLowerCase(Locale.ROOT).split("[^\\p{IsLatin}]+");
+            String best = "英文";
+            int highest = 2;
+            for (var hint : LANGUAGE_HINTS.entrySet()) {
+                int score = 0;
+                for (String word : words) {
+                    if (hint.getValue().contains(word)) score++;
+                }
+                if (score > highest) {
+                    best = hint.getKey();
+                    highest = score;
+                } else if (score == highest) {
+                    best = "英文";
+                }
             }
-            if (looksGerman(combined)) {
-                return "德语";
-            }
-            return "英文";
+            return best;
         }
         if (cjk > latin) {
             return "中文";
@@ -72,26 +101,6 @@ public final class SongLanguageInferer {
             return "英文";
         }
         return "中文";
-    }
-
-    private static boolean isInstrumental(String meta, String lrc) {
-        if (INSTRUMENTAL_HINT.matcher(meta).find()) {
-            return true;
-        }
-        String body = stripLrcMeta(lrc);
-        if (body.isBlank()) {
-            return false;
-        }
-        if (body.contains("暂无歌词") || body.contains("Neko歌姬计划")) {
-            return INSTRUMENTAL_HINT.matcher(meta).find();
-        }
-        long lyricLines = body.lines().filter(SongLanguageInferer::looksLikeLyricLine).count();
-        return lyricLines <= 2 && INSTRUMENTAL_HINT.matcher(meta).find();
-    }
-
-    private static boolean looksLikeLyricLine(String line) {
-        String t = line.trim();
-        return !t.isEmpty() && t.startsWith("[") && t.contains("]");
     }
 
     private static String stripLrcMeta(String lrc) {
@@ -105,11 +114,9 @@ public final class SongLanguageInferer {
                     || t.startsWith("[by:") || t.startsWith("[offset:")) {
                 continue;
             }
-            if (t.startsWith("[") && t.contains("]") && t.length() < 32
-                    && t.matches("\\[\\d{2}:\\d{2}.*")) {
-                continue;
+            if (!t.startsWith("{")) {
+                sb.append(LRC_TIME.matcher(t).replaceFirst("")).append('\n');
             }
-            sb.append(line).append('\n');
         }
         return sb.toString();
     }
@@ -135,20 +142,6 @@ public final class SongLanguageInferer {
             i += Character.charCount(cp);
         }
         return s;
-    }
-
-    private static boolean looksFrench(String text) {
-        String lower = text.toLowerCase(Locale.ROOT);
-        return text.indexOf('é') >= 0 || text.indexOf('è') >= 0 || text.indexOf('ê') >= 0
-                || text.indexOf('à') >= 0 || text.indexOf('ç') >= 0
-                || lower.contains(" le ") || lower.contains(" de ") || lower.contains(" les ");
-    }
-
-    private static boolean looksGerman(String text) {
-        String lower = text.toLowerCase(Locale.ROOT);
-        return text.indexOf('ä') >= 0 || text.indexOf('ö') >= 0 || text.indexOf('ü') >= 0
-                || text.indexOf('ß') >= 0
-                || lower.contains(" und ") || lower.contains(" der ") || lower.contains(" die ");
     }
 
     private static double ratio(int part, int total) {

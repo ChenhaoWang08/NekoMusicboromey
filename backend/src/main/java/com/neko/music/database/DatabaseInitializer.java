@@ -1,5 +1,6 @@
 package com.neko.music.database;
 
+import com.neko.music.util.SongLanguage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -106,7 +107,7 @@ public class DatabaseInitializer {
                     title VARCHAR(255) NOT NULL,
                     artist VARCHAR(255) NOT NULL,
                     album VARCHAR(255),
-                    language VARCHAR(50) NOT NULL,
+                    language %s,
                     tags VARCHAR(255),
                     duration INT DEFAULT 0,
                     music_file_path VARCHAR(512) NOT NULL,
@@ -119,7 +120,7 @@ public class DatabaseInitializer {
                     INDEX idx_status (status),
                     INDEX idx_created_at (created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                """;
+                """.formatted(SongLanguage.COLUMN_TYPE);
             
             executeTableDdl(stmt, createUserUploadsTable,
                     "user_uploads 表创建成功", "创建 user_uploads 表失败（可能是表已存在）");

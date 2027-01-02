@@ -382,7 +382,7 @@ public class DailyRecommendationService {
 
     /**
      * 口味召回：艺人、标签、语种分别查询后合并。
-     * 必须分开查——合成一条 OR 查询时，只要某个维度覆盖了全库（例如整库语种都是"未知语言"），
+     * 必须分开查——合成一条 OR 查询时，只要某个维度覆盖了全库（例如整库只有一种语种），
      * 结果会按播放量被这个维度占满，把真正精准的艺人/标签命中挤掉。
      * 标签为空时该维度直接跳过，不影响艺人/语种召回。
      */
@@ -394,7 +394,7 @@ public class DailyRecommendationService {
         Map<Integer, SongCandidate> merged = new LinkedHashMap<>();
         addCandidates(merged, queryByExactColumn(userId, "m.artist", artists, perDimension), limit);
         addCandidates(merged, queryByTagLike(userId, tags, perDimension), limit);
-        // 语种区分度最低，放最后：即使整库都是"未知语言"也只占它自己的配额
+        // 语种区分度最低，放最后：即使整库只有一种语种也只占它自己的配额
         addCandidates(merged, queryByExactColumn(userId, "m.language", languages, perDimension), limit);
         return new ArrayList<>(merged.values());
     }

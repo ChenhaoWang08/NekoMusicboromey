@@ -37,7 +37,7 @@ public record PluginDescriptor(String id, String name, String version, String ma
             if (root == null || !root.isObject()) {
                 throw new PluginException("插件描述文件必须是 JSON 对象");
             }
-            if (root.has("apiVersion") && root.path("apiVersion").asInt(1) != 1) {
+            if (!root.path("apiVersion").isInt() || root.path("apiVersion").intValue() != 2) {
                 throw new PluginException("不支持的插件 API 版本: " + root.path("apiVersion").asText());
             }
             String id = text(root, "id", true);

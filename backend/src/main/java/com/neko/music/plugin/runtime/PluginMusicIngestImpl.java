@@ -1,5 +1,6 @@
 package com.neko.music.plugin.runtime;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.Main;
 import com.neko.music.plugin.api.PluginMusicIngest;
 import com.neko.music.service.AdminMusicIngestService;
@@ -30,6 +31,9 @@ final class PluginMusicIngestImpl implements PluginMusicIngest {
     public Optional<Result> ingest(Request request) throws Exception {
         if (request == null || request.audioFile() == null) {
             throw new IllegalArgumentException("入库请求缺少音频文件");
+        }
+        if (!SongLanguage.isValid(request.language())) {
+            return Optional.empty();
         }
         Files.createDirectories(dataDirectory);
         Path lyricsFile = Files.createTempFile(dataDirectory, "plugin-lyrics-", ".lrc");

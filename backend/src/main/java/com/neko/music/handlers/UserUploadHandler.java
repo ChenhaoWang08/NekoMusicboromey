@@ -1,5 +1,6 @@
 package com.neko.music.handlers;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.i18n.ApiMessages;
 import com.neko.music.Main;
 import com.neko.music.util.AudioMediaProbe;
@@ -95,7 +96,7 @@ public class UserUploadHandler extends ApiServlet {
                 return;
             }
             // 验证语言字段白名单
-            if (!java.util.Set.of("中文", "粤语", "上海语", "英文", "日语", "韩语", "法语", "德语", "俄语", "纯音乐").contains(language)) {
+            if (!SongLanguage.isValid(language)) {
                 sendErrorResponse(response, 400, "upload.language_invalid");
                 return;
             }
@@ -314,7 +315,8 @@ public class UserUploadHandler extends ApiServlet {
         if (part == null || part.getSize() == 0) {
             return null;
         }
-        return new String(part.getInputStream().readAllBytes(), "UTF-8").trim();
+        String value = new String(part.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return "language".equals(partName) ? value : value.trim();
     }
     
     private String getFileExtension(String fileName) {

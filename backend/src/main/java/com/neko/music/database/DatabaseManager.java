@@ -1,5 +1,6 @@
 package com.neko.music.database;
 
+import com.neko.music.util.SongLanguage;
 import com.neko.music.config.ConfigManager;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -96,7 +97,7 @@ public class DatabaseManager {
                     bits_per_sample INT DEFAULT 0,
                     channels INT DEFAULT 0,
                     play_count INT DEFAULT 0,
-                    language VARCHAR(50) NOT NULL DEFAULT '未知语言',
+                    language %s,
                     tags VARCHAR(500),
                     title_pinyin VARCHAR(500) DEFAULT NULL,
                     title_pinyin_initials VARCHAR(200) DEFAULT NULL,
@@ -118,7 +119,7 @@ public class DatabaseManager {
                     KEY idx_music_artist (artist(191)),
                     FOREIGN KEY (upload_user_id) REFERENCES users(id)
                 )
-                """);
+                """.formatted(SongLanguage.COLUMN_TYPE));
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS music_lyrics (
                     music_id INT NOT NULL PRIMARY KEY,

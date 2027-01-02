@@ -39,12 +39,16 @@
               <option value="中文">中文</option>
               <option value="粤语">粤语</option>
               <option value="上海语">上海语</option>
+              <option value="闽南语">闽南语</option>
               <option value="英文">英文</option>
               <option value="日语">日语</option>
               <option value="韩语">韩语</option>
               <option value="法语">法语</option>
               <option value="德语">德语</option>
               <option value="俄语">俄语</option>
+              <option value="西班牙语">西班牙语</option>
+              <option value="葡萄牙语">葡萄牙语</option>
+              <option value="意大利语">意大利语</option>
               <option value="纯音乐">纯音乐</option>
             </select>
           </div>
@@ -127,12 +131,16 @@
               <option value="中文">中文</option>
               <option value="粤语">粤语</option>
               <option value="上海语">上海语</option>
+              <option value="闽南语">闽南语</option>
               <option value="英文">英文</option>
               <option value="日语">日语</option>
               <option value="韩语">韩语</option>
               <option value="法语">法语</option>
               <option value="德语">德语</option>
               <option value="俄语">俄语</option>
+              <option value="西班牙语">西班牙语</option>
+              <option value="葡萄牙语">葡萄牙语</option>
+              <option value="意大利语">意大利语</option>
               <option value="纯音乐">纯音乐</option>
             </select>
           </div>

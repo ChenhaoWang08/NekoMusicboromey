@@ -254,7 +254,7 @@ import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import API_CONFIG from '@/config/apiConfig.js'
 import { openAuthDialog } from '@/composables/useAuthDialog'
-import { applyVipFromPlaylistsResponse } from '@/utils/userVip.js'
+import { beginPlaylistRead } from '@/utils/userVip.js'
 import PlaylistShelf from '@/components/PlaylistShelf.vue'
 import { ownsPlaylist } from '@/utils/libraryPresentation.js'
 import { verifiedUser } from '@/utils/userStore.js'
@@ -403,6 +403,7 @@ const getToken = () => {
 const fetchPlaylists = async () => {
   if (!currentSession()) return
   const request = ++revision
+  const read = beginPlaylistRead(sessionToken)
   failed.value = false
   loading.value = true
   try {
@@ -415,15 +416,15 @@ const fetchPlaylists = async () => {
     })
     
     const data = await response.json()
-    if (!currentSession() || request !== revision) return
+    if (!currentSession() || request !== revision || !read.isCurrent()) return
     if (response.ok && data.success && Array.isArray(data.playlists)) {
       playlists.value = data.playlists
-      applyVipFromPlaylistsResponse(data)
+      read.applyVip(data)
 
       // 为每个有音乐的歌单异步获取第一首音乐的封面
       playlists.value.forEach(playlist => {
         if (playlist.musicCount > 0 && !playlist.firstMusicCover) {
-          fetchPlaylistFirstMusicCover(playlist, request)
+          fetchPlaylistFirstMusicCover(playlist, request, read)
         }
       })
       
@@ -432,7 +433,7 @@ const fetchPlaylists = async () => {
       toast.error(data.message || t('playlists.loadFailed'))
     }
   } catch (error) {
-    if (!currentSession() || request !== revision) return
+    if (!currentSession() || request !== revision || !read.isCurrent()) return
     failed.value = true
     console.error('获取歌单列表失败:', error)
     toast.error(t('playlists.loadFailed'))
@@ -573,7 +574,7 @@ const getPlaylistCover = (playlist) => {
 }
 
 // 异步获取歌单第一首音乐的封面
-const fetchPlaylistFirstMusicCover = async (row, request) => {
+const fetchPlaylistFirstMusicCover = async (row, request, read) => {
   const playlistId = row.id
   try {
     const token = getToken()
@@ -587,7 +588,7 @@ const fetchPlaylistFirstMusicCover = async (row, request) => {
     const data = await response.json()
     if (data.success && data.musicList && data.musicList.length > 0) {
       const firstMusic = data.musicList[0]
-      if (!currentSession() || request !== revision) return
+      if (!currentSession() || request !== revision || !read.isCurrent()) return
       const playlist = row
       if (playlist) {
         playlist.firstMusicId = firstMusic.id

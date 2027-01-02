@@ -19,7 +19,9 @@ const script = [
 ].join('\n')
 function browser() {
   const data = new Map([['userToken','nekosso_A'],['nekoAuthSessionHint','A']])
-  const document = { visibilityState:'visible', cookie:'nekoauth_session_hint=A' }
+  let hint = 'A'
+  const setHint = value => { hint = value }
+  const document = { visibilityState:'visible', get cookie() { return hint ? 'nekoauth_session_hint=' + hint : '' } }
   const warnings = []
   const localStorage = {getItem:k=>data.get(k) ?? null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}
   const shared = {
@@ -30,7 +32,7 @@ function browser() {
     logoutUserGlobally:async()=>false, clearUser(){},setUser(){},
     fetch:async()=>Response.json({success:true,data:{token:'nekosso_A',user:{id:1,isVip:true}}})
   }
-  return {data,document,warnings,tab:(options={})=>runInNewContext(script,{...shared,...options})}
+  return {data,setHint,warnings,tab:(options={})=>runInNewContext(script,{...shared,...options})}
 }
 
 test('退出请求未完成及失败后，另一标签聚焦和刷新不能重新兑换同一会话', async()=>{
@@ -48,9 +50,9 @@ test('退出请求未完成及失败后，另一标签聚焦和刷新不能重�
 })
 
 test('服务器退出失败后可接受新的共享身份，旧账号权益不回填',async()=>{
-  const {tab,document,data}=browser()
+  const {tab,setHint,data}=browser()
   await tab().logout()
-  document.cookie='nekoauth_session_hint=B'
+  setHint('B')
   let profile
   await tab({setUser:u=>{profile=u},fetch:async()=>Response.json({success:true,data:{token:'nekosso_B',user:{id:2,isVip:false}}})}).syncSharedSsoLogin()
   assert.equal(data.get('userToken'),'nekosso_B')
@@ -58,11 +60,11 @@ test('服务器退出失败后可接受新的共享身份，旧账号权益不�
 })
 
 test('撤销成功并清除提示后保持退出，新会话正常接续',async()=>{
-  const {tab,document,data,warnings}=browser()
-  await tab({logoutUserGlobally:async()=>{document.cookie='';return true}}).logout()
+  const {tab,setHint,data,warnings}=browser()
+  await tab({logoutUserGlobally:async()=>{setHint('');return true}}).logout()
   assert.equal(warnings.length,0)
   assert.equal(data.has('userToken'),false)
-  document.cookie='nekoauth_session_hint=C'
+  setHint('C')
   assert.equal(await tab().syncSharedSsoLogin(),true)
 })
 
@@ -87,26 +89,26 @@ test('全局退出必须收到业务成功，超时、错误页和业务拒绝�
   }
 })
 test('账号提示在资料请求期间变化，旧响应不再更新昵称或会员状态',async()=>{
-  const {tab,document}=browser()
+  const {tab,setHint}=browser()
   let changes=0
   const task=tab({setUser:()=>changes++}).validateSharedSession()
-  document.cookie='nekoauth_session_hint=B'
+  setHint('B')
   await task
   assert.equal(changes,0)
 })
 test('共享提示换号且新身份兑换断网时不再持有旧共享令牌',async()=>{
-  const {tab,data,document}=browser()
-  document.cookie='nekoauth_session_hint=B'
+  const {tab,data,setHint}=browser()
+  setHint('B')
   await tab({fetch:async()=>{ throw new TypeError() }}).refreshSharedSessionIfVisible()
   assert.equal(data.has('userToken'),false)
 })
 
 test('同源升级后保留旧 OIDC 和共享登录，资料暂不可用时不清凭据', async()=>{
   for (const token of ['legacy_A','nekosso_A']) {
-    const {tab,data,document}=browser()
+    const {tab,data,setHint}=browser()
     data.set('userToken',token)
     if (token==='legacy_A') {
-      document.cookie=''
+      setHint('')
       data.delete('nekoAuthSessionHint')
     }
     const before=[...data]

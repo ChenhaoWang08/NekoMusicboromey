@@ -96,7 +96,8 @@ test('导入仅限本人目标，转入后台后继续消费 SSE，完成仅同�
       NSpinner = 'div', NTag = 'div', PageShell = 'section'
     export const useRoute = () => ({ query: { target: '1' } }), useRouter = () => ({})
     export const verifiedUser = () => ({ id: 7 }), useToast = () => ({ success() {}, error() {} })
-    export const t = key => key, openAuthDialog = () => {}, applyVipFromPlaylistsResponse = () => {}
+    export const t = key => key, openAuthDialog = () => {}
+    export const beginPlaylistRead = () => ({ isCurrent: () => true, applyVip() {} })
     import { ref } from '${import.meta.resolve('vue')}'
     export const remotePlaylistsVersion = ref(0)
     export const captureMutationSession = () => ({}), refreshPlaylistsAfterImport = () => globalThis.syncCount++

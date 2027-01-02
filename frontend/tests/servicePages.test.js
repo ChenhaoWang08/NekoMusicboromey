@@ -178,3 +178,50 @@ test('会员同步：提示已切到 B 而本地令牌仍为 A 时不应用旧�
   await api.syncUserVipFromPlaylistsApi()
   assert.deepEqual(updated, [{ isVip: true, vipExpiresAt: null }])
 })
+
+test('会员同步：慢请求不能覆盖后发请求已确认的普通用户状态', async t => {
+  const api = await load(source('utils/userVip.js'))
+  const first = Promise.withResolvers()
+  const previous = identity
+  identity = 'A'
+  t.after(() => { identity = previous })
+  globalThis.updated = []
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => ++calls === 1 ? first.promise :
+    Response.json({ success: true, isVip: false }))
+  const slow = api.syncUserVipFromPlaylistsApi()
+  await api.syncUserVipFromPlaylistsApi()
+  first.resolve(Response.json({ success: true, isVip: true, vipExpiresAt: 'old' }))
+  await slow
+  assert.deepEqual(updated, [{ isVip: false, vipExpiresAt: null }])
+})
+
+test('歌单页与顶栏共享会员更新顺序，换号后旧响应失效', async t => {
+  const api = await load(source('utils/userVip.js'))
+  const previous = identity
+  identity = 'A'
+  let hint = 'A'
+  globalThis.document = { get cookie() { return 'nekoauth_session_hint=' + hint } }
+  t.after(() => { identity = previous; delete globalThis.document })
+  globalThis.updated = []
+  const oldPage = api.beginPlaylistRead(identity)
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, isVip: true }))
+  await api.syncUserVipFromPlaylistsApi()
+  oldPage.applyVip({ success: true, isVip: false })
+  const page = api.beginPlaylistRead(identity)
+  assert.equal(page.isCurrent(), true)
+  hint = 'B'
+  assert.equal(page.isCurrent(), false)
+  page.applyVip({ success: true, isVip: false })
+  assert.deepEqual(updated, [{ isVip: true, vipExpiresAt: null }])
+})
+
+test('会员同步：失败响应不抢占有效请求的顺序，同一响应只生效一次', async () => {
+  const api = await load(source('utils/userVip.js'))
+  globalThis.updated = []
+  const first = api.beginPlaylistRead(identity)
+  api.beginPlaylistRead(identity).applyVip({ success: false, isVip: true })
+  first.applyVip({ success: true, isVip: false })
+  first.applyVip({ success: true, isVip: true })
+  assert.deepEqual(updated, [{ isVip: false, vipExpiresAt: null }])
+})

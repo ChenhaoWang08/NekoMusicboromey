@@ -267,23 +267,29 @@ test('沉浸页：频谱自动跟随当前曲目，保留雨景和设置入口�
   const { page, commands } = await detailEngine()
   const view = source('views/PlayerView')
   assert.doesNotMatch(view, /player\.spectrum|audio-lines/)
-  assert.match(view, /<SpectrumCanvas v-if="spectrumActive"/)
+  assert.match(view, /<SpectrumCanvas v-if="spectrumVisible"/)
   assert.match(view, /<TideSettings compact/)
   page.backgroundReady.value = true
-  assert.equal(page.spectrumActive.value, true)
+  assert.equal(page.spectrumVisible.value, true)
   globalThis.fullFixture.playback.isPlaying = false
-  assert.equal(page.spectrumActive.value, false)
+  await nextTick()
+  assert.equal(page.isPlaying.value, false)
+  assert.equal(page.dynamicAllowed.value, false)
+  assert.equal(page.spectrumVisible.value, true, '暂停时保留画布，避免封面和歌词跳动')
+  assert.match(view, /<SpectrumCanvas[^>]*:active="isPlaying"/)
   globalThis.fullFixture.playback.isPlaying = true
-  assert.equal(page.spectrumActive.value, true)
+  await nextTick()
+  assert.equal(page.isPlaying.value, true)
+  assert.equal(page.spectrumVisible.value, true)
   page.chooseScene('rain', true)
-  assert.equal(page.spectrumActive.value, true)
+  assert.equal(page.spectrumVisible.value, true)
   assert.doesNotMatch(view, /<RainFilm[^>]*spectrum/i)
   page.visible.value = false
-  assert.equal(page.spectrumActive.value, false)
+  assert.equal(page.spectrumVisible.value, false)
   page.visible.value = true
-  assert.equal(page.spectrumActive.value, true)
+  assert.equal(page.spectrumVisible.value, true)
   page.currentMusic.value = track(69465)
-  assert.equal(page.spectrumActive.value, false)
+  assert.equal(page.spectrumVisible.value, false)
   assert.deepEqual(commands, [])
 })
 

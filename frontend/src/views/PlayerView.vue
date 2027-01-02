@@ -21,7 +21,7 @@
           :album="coverFailed ? '/logo.svg' : getCoverUrl(currentMusic)"
           :playing="isPlaying"
           :has-lyric="parsedLyrics.length > 0"
-          :active="dynamicAllowed && !spectrumActive && scene === 'original'"
+          :active="dynamicAllowed && !spectrumVisible && scene === 'original'"
         />
         <div class="np__scrim" aria-hidden="true" />
         <TideWeather v-if="scene !== 'original' && currentMusic"
@@ -155,7 +155,7 @@
                 </p>
               </div>
 
-              <SpectrumCanvas v-if="spectrumActive"
+              <SpectrumCanvas v-if="spectrumVisible"
                 class="np__spectrum"
                 :bars="44"
                 :height="56"
@@ -506,8 +506,10 @@ watch([() => currentMusic.value?.id, playbackAdvanced], ([id, playing], [previou
 const sceneVisible = computed(() => backgroundReady.value && visible.value && motion.value && !settingsOpen.value &&
   !closing.value && !resultOpen.value && !videoModalOpen.value && !commentsOpen.value)
 const filmAllowed = computed(() => sceneVisible.value && (isPlaying.value || !trackStarted.value))
-const dynamicAllowed = computed(() => sceneVisible.value && isPlaying.value && !lite.value && !coverFailed.value)
-const spectrumActive = computed(() => dynamicAllowed.value && analyserReady.value && !analyserFailed.value)
+const visualsAllowed = computed(() => sceneVisible.value && !lite.value && !coverFailed.value)
+const dynamicAllowed = computed(() => visualsAllowed.value && isPlaying.value)
+// 暂停只让频谱回落至基线，保留当前曲目的画布和布局。
+const spectrumVisible = computed(() => visualsAllowed.value && aligned.value && analyserReady.value && !analyserFailed.value)
 function syncVisibility() { visible.value = !document.hidden }
 function onDialogKey(event) {
   if (settingsOpen.value || closing.value || resultOpen.value || videoModalOpen.value || event.defaultPrevented || event.isComposing) return

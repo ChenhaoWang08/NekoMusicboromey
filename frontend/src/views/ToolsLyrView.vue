@@ -253,7 +253,7 @@ const toolFaqs = [
   },
   {
     question: '.neko 文件是什么？',
-    answer: '.neko 是 UTF-8 编码的 neko-v1 JSON 歌词文件，包含行级、逐字/逐词时间轴、翻译和罗马音等字段。',
+    answer: '.neko 是 UTF-8 编码的 neko-v1 JSON 歌词文件，包含行级、逐字/逐词时间轴、翻译和发音等字段。',
   },
 ]
 

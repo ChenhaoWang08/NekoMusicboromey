@@ -327,7 +327,7 @@ public final class StaticPageSeoRenderer {
                 new Faq("逐字歌词制作工具是免费的吗？", "是，工具完全免费，无需登录，也不需要安装客户端。"),
                 new Faq("音乐会上传到 Neko歌姬计划吗？", "不会。音乐只在浏览器本地播放，歌词和时间轴也不会发送到服务器。"),
                 new Faq("可以导入已有的 LRC 或 .neko 吗？", "可以。支持粘贴 LRC、纯文本、neko-v1 JSON，也支持直接导入 .lrc 或 .neko 文件。"),
-                new Faq(".neko 文件是什么？", ".neko 是 UTF-8 编码的 neko-v1 JSON 歌词文件，包含行级、逐字/逐词时间轴、翻译和罗马音等字段。"),
+                new Faq(".neko 文件是什么？", ".neko 是 UTF-8 编码的 neko-v1 JSON 歌词文件，包含行级、逐字/逐词时间轴、翻译和发音等字段。"),
                 new Faq("手机可以使用吗？", "可以。工具适配移动端，并将播放、倍速和打轴按钮固定在页面底部。"));
         return new Page("/tools-lyr",
                 "逐字歌词制作工具 - LRC/NEKO 在线打轴与下载 | Neko歌姬计划",
